@@ -94,6 +94,8 @@ model Recipe {
   slug            String    @unique
   images          String[]
   part            Int
+  difficulty      Difficulty?
+  price           Float?
   note            Float?
   preparationTime Int?      @map("preparation_time")
   cookingTime     Int?      @map("cooking_time")

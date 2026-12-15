@@ -15,6 +15,8 @@ export const createSchema = {
     slug: z.string().regex(slugRegex, slugMessage),
     images: z.array(z.string()).optional(),
     part: z.number().int(),
+    difficulty: z.enum(["EASY", "MEDIUM", "HARD"]).optional(),
+    price: z.number().gte(0).optional(),
     note: z.number().gte(0).lte(5).optional(),
     preparationTime: z.number().int().optional(),
     cookingTime: z.number().int().optional(),
@@ -43,7 +45,7 @@ export const getManySchema = {
   query: z.object({
     page: z.coerce.number().int().positive().default(1),
     limit: z.coerce.number().int().positive().max(100).default(10),
-    sortBy: z.enum(['createdAt', 'note', 'preparationTime']).optional(),
+    sortBy: z.enum(['createdAt', 'note', 'preparationTime', 'price']).optional(),
     sortOrder: z.enum(['asc', 'desc']).default('desc'),
     authorId: z.string().optional(),
     favoritedByMe: z.coerce.boolean().optional(),
