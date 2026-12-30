@@ -124,7 +124,11 @@ const INGREDIENTS: (Names & { department: keyof typeof DEPARTMENTS; density?: nu
 
 export async function seed(prisma: PrismaClient) {
   const language = async (code: string, data: { locale: string; nativeName: string; latinName: string }) =>
-    (await prisma.language.findFirst({ where: { code }, orderBy: { id: "asc" } })) ??
+    (await prisma.language.findFirst({
+      // Stored as "fr" or "fr-FR", depending on the database.
+      where: { OR: [{ code: { equals: code, mode: "insensitive" } }, { code: { startsWith: `${code}-`, mode: "insensitive" } }] },
+      orderBy: { id: "asc" },
+    })) ??
     prisma.language.create({ data: { code, ...data } });
   const fr = await language("fr", { locale: "fr-FR", nativeName: "Français", latinName: "French" });
   const en = await language("en", { locale: "en-GB", nativeName: "English", latinName: "English" });

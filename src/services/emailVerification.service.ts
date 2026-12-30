@@ -41,7 +41,7 @@ export class EmailVerificationService {
     }
 
     const code = randomInt(1_000_000).toString().padStart(6, "0");
-    await sendEmail({ to: user.email, ...TEXTS[user.language?.code === "fr" ? "fr" : "en"](code) });
+    await sendEmail({ to: user.email, ...TEXTS[user.language?.code.toLowerCase().startsWith("fr") ? "fr" : "en"](code) });
 
     const sentAt = new Date();
     const expiresAt = new Date(sentAt.getTime() + VALID_FOR);
