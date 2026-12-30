@@ -11,23 +11,28 @@ export const reviewsController = {
   getMany: asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const { slug } = req.validated!.params;
     const query = req.validated!.query;
-    const result = await reviewsService.getMany(slug, query);
+    const result = await reviewsService.getMany(slug, query, req.user!);
     return res.status(200).json(result);
   }),
 
   upsert: asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const { slug } = req.validated!.params;
     const input = req.validated!.body;
-    const userId = req.user!.id as string;
     const languageId = req.user!.languageId as number;
-    const result = await reviewsService.upsert(slug, userId, languageId, input);
+    const result = await reviewsService.upsert(slug, req.user!, languageId, input);
     return res.status(200).json(result);
   }),
 
   deleteMine: asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const { slug } = req.validated!.params;
     const userId = req.user!.id as string;
-    await reviewsService.deleteMine(slug, userId);
+    await reviewsService.delete(slug, userId);
+    return res.status(204).send();
+  }),
+
+  moderate: asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const { slug, userId } = req.validated!.params;
+    await reviewsService.delete(slug, userId);
     return res.status(204).send();
   }),
 };

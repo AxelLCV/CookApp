@@ -2,6 +2,7 @@ import { AppError } from "../errors/appError.js";
 import { ErrorCodes } from "../errors/errorCode.js";
 import { IReviewRepository } from "../interfaces/review.repository.interface.js";
 import { IRecipeRepository } from "../interfaces/recipe.repository.interface.js";
+import { canViewRecipe, Viewer } from "../utils/viewer.js";
 import { UpsertInput, GetManyInput } from "../validators/reviews.schema.js";
 
 export class ReviewsService {
@@ -10,8 +11,8 @@ export class ReviewsService {
     private recipeRepo: IRecipeRepository
   ) {}
 
-  async getMany(slug: string, query: GetManyInput) {
-    const recipeId = await this.getRecipeId(slug);
+  async getMany(slug: string, query: GetManyInput, viewer: Viewer) {
+    const recipeId = await this.getRecipeId(slug, viewer);
     const { page, limit } = query;
     const skip = (page - 1) * limit;
 
@@ -33,13 +34,14 @@ export class ReviewsService {
     };
   }
 
-  async upsert(slug: string, userId: string, languageId: number, data: UpsertInput) {
-    const recipeId = await this.getRecipeId(slug);
-    const result = await this.reviewRepo.upsert(userId, recipeId, languageId, data.note, data.description);
+  async upsert(slug: string, viewer: Viewer, languageId: number, data: UpsertInput) {
+    const recipeId = await this.getRecipeId(slug, viewer);
+    const result = await this.reviewRepo.upsert(viewer.id, recipeId, languageId, data.note, data.description);
     return { result };
   }
 
-  async deleteMine(slug: string, userId: string) {
+  // Also used by admins, to remove someone else's review.
+  async delete(slug: string, userId: string) {
     const recipeId = await this.getRecipeId(slug);
     const existing = await this.reviewRepo.findOne(userId, recipeId);
     if (!existing) {
@@ -48,9 +50,11 @@ export class ReviewsService {
     await this.reviewRepo.delete(userId, recipeId);
   }
 
-  private async getRecipeId(slug: string): Promise<number> {
-    const recipe = await this.recipeRepo.findBySlug(slug);
-    if (!recipe) {
+  // Without a viewer, drafts are found too: people can always delete their own
+  // review, even after the recipe was unpublished.
+  private async getRecipeId(slug: string, viewer?: Viewer): Promise<number> {
+    const recipe = await this.recipeRepo.findSummary(slug);
+    if (!recipe || (viewer && !canViewRecipe(recipe, viewer))) {
       throw new AppError(ErrorCodes.RECIPE_NOT_FOUND);
     }
     return recipe.id;

@@ -11,7 +11,8 @@ const tagsService = new TagsService(
     Prisma.TagUpdateInput | Prisma.TagUncheckedUpdateInput,
     Prisma.TagWhereUniqueInput,
     Prisma.TagFindManyArgs
-  >(prisma.tag)
+  >(prisma.tag),
+  prisma
 );
 
 export const tagsController = createCrudController(tagsService);

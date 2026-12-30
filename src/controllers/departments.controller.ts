@@ -11,7 +11,8 @@ const departmentsService = new DepartmentsService(
     Prisma.DepartmentUpdateInput | Prisma.DepartmentUncheckedUpdateInput,
     Prisma.DepartmentWhereUniqueInput,
     Prisma.DepartmentFindManyArgs
-  >(prisma.department)
+  >(prisma.department),
+  prisma
 );
 
 export const departmentsController = createCrudController(departmentsService);

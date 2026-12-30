@@ -3,7 +3,8 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 
 interface CrudService<TCreateInput, TGetManyInput, TDeleteInput, TUpdateInput> {
   create(data: TCreateInput, languageId: number): Promise<unknown>;
-  getMany(query: TGetManyInput, languageId: number): Promise<unknown>;
+  getMany(query: TGetManyInput, languageOrder: number[]): Promise<unknown>;
+  get(id: number): Promise<unknown>;
   update(id: number, data: TUpdateInput, languageId: number): Promise<unknown>;
   delete(data: TDeleteInput): Promise<unknown>;
 }
@@ -21,8 +22,13 @@ export function createCrudController<TCreateInput, TGetManyInput, TDeleteInput, 
 
     getMany: asyncHandler(async (req: Request, res: Response, _next: NextFunction) => {
       const input = req.validated!.query as TGetManyInput;
-      const languageId = req.user?.languageId as number;
-      const result = await service.getMany(input, languageId);
+      const result = await service.getMany(input, req.user!.languageOrder);
+      return res.status(200).json(result);
+    }),
+
+    get: asyncHandler(async (req: Request, res: Response, _next: NextFunction) => {
+      const { id } = req.validated!.params as { id: number };
+      const result = await service.get(id);
       return res.status(200).json(result);
     }),
 

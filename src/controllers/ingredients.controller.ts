@@ -20,13 +20,6 @@ const ingredientsService = new IngredientsService(
 export const ingredientsController = {
   ...createCrudController(ingredientsService),
 
-  get: asyncHandler(async (req: Request, res: Response, _next: NextFunction) => {
-    const { id } = req.validated!.params as { id: number };
-    const languageId = req.user?.languageId as number;
-    const result = await ingredientsService.get(id, languageId);
-    return res.status(200).json(result);
-  }),
-
   addUnit: asyncHandler(async (req: Request, res: Response, _next: NextFunction) => {
     const { id } = req.validated!.params as { id: number };
     const input = req.validated!.body;

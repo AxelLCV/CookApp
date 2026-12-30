@@ -139,4 +139,52 @@ export const householdsController = {
     await householdsService.removeShoppingListItem(id, itemId, userId);
     return res.status(204).send();
   }),
+
+  updateMember: asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const { id, userId: targetUserId } = req.validated!.params;
+    const { role } = req.validated!.body;
+    const result = await householdsService.updateMemberRole(id, targetUserId, role, req.user!.id);
+    return res.status(200).json(result);
+  }),
+
+  invite: asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const { id } = req.validated!.params;
+    const result = await householdsService.invite(id, req.validated!.body, req.user!.id);
+    return res.status(201).json(result);
+  }),
+
+  listInvitations: asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const { id } = req.validated!.params;
+    const result = await householdsService.listInvitations(id, req.user!.id);
+    return res.status(200).json(result);
+  }),
+
+  cancelInvitation: asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const { id, invitationId } = req.validated!.params;
+    await householdsService.cancelInvitation(id, invitationId, req.user!.id);
+    return res.status(204).send();
+  }),
+
+  listMyInvitations: asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const result = await householdsService.listMyInvitations(req.user!.id);
+    return res.status(200).json(result);
+  }),
+
+  acceptInvitation: asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const { invitationId } = req.validated!.params;
+    const result = await householdsService.acceptInvitation(invitationId, req.user!.id);
+    return res.status(201).json(result);
+  }),
+
+  declineInvitation: asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const { invitationId } = req.validated!.params;
+    await householdsService.declineInvitation(invitationId, req.user!.id);
+    return res.status(204).send();
+  }),
+
+  removeCheckedShoppingListItems: asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const { id } = req.validated!.params;
+    const result = await householdsService.removeCheckedShoppingListItems(id, req.user!.id);
+    return res.status(200).json(result);
+  }),
 };

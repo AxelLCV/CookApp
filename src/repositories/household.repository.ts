@@ -25,7 +25,7 @@ export type HouseholdUstensilWithDetails = Prisma.HouseholdUstensilGetPayload<{
 }>;
 
 export const shoppingListItemInclude = {
-  ingredient: { include: { translations: true } },
+  ingredient: { include: { translations: true, department: { include: { translations: true } } } },
   unit: { include: { translations: true } },
   addedBy: { select: { id: true, username: true } },
 } satisfies Prisma.ShoppingListItemInclude;
@@ -34,6 +34,14 @@ export type ShoppingListItemWithDetails = Prisma.ShoppingListItemGetPayload<{
   include: typeof shoppingListItemInclude;
 }>;
 
+export const invitationInclude = {
+  household: { select: { id: true, name: true } },
+  user: { select: { id: true, username: true } },
+  invitedBy: { select: { id: true, username: true } },
+} satisfies Prisma.HouseholdInvitationInclude;
+
+export type InvitationWithDetails = Prisma.HouseholdInvitationGetPayload<{ include: typeof invitationInclude }>;
+
 export class HouseholdRepository implements IHouseholdRepository {
   constructor(private prisma: PrismaClient) {}
 
@@ -41,7 +49,7 @@ export class HouseholdRepository implements IHouseholdRepository {
     return this.prisma.household.create({
       data: {
         name,
-        members: { create: { userId: ownerId, role: "OWNER" } },
+        members: { create: { userId: ownerId, role: "OWNER", sharesDiet: true } },
       },
       include: householdMembersInclude,
     });
@@ -56,7 +64,8 @@ export class HouseholdRepository implements IHouseholdRepository {
 
   findManyForUser(userId: string): Promise<HouseholdWithMembers[]> {
     return this.prisma.household.findMany({
-      where: { members: { some: { userId } } },
+      // Not the household of one that holds a personal meal plan.
+      where: { members: { some: { userId } }, personalForId: null },
       include: householdMembersInclude,
     });
   }
@@ -75,14 +84,48 @@ export class HouseholdRepository implements IHouseholdRepository {
     });
   }
 
-  addMember(householdId: string, userId: string, role: HouseholdRole): Promise<HouseholdMember> {
-    return this.prisma.householdMember.create({ data: { householdId, userId, role } });
+  addMember(householdId: string, userId: string, role: HouseholdRole, sharesDiet: boolean): Promise<HouseholdMember> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.householdInvitation.deleteMany({ where: { householdId, userId } });
+      return tx.householdMember.create({ data: { householdId, userId, role, sharesDiet } });
+    });
+  }
+
+  updateMemberRole(householdId: string, userId: string, role: HouseholdRole): Promise<HouseholdMember> {
+    return this.prisma.householdMember.update({
+      where: { householdId_userId: { householdId, userId } },
+      data: { role },
+    });
+  }
+
+  findInvitation(id: number): Promise<InvitationWithDetails | null> {
+    return this.prisma.householdInvitation.findUnique({ where: { id }, include: invitationInclude });
+  }
+
+  findInvitations(where: { householdId?: string; userId?: string }): Promise<InvitationWithDetails[]> {
+    return this.prisma.householdInvitation.findMany({
+      where,
+      include: invitationInclude,
+      orderBy: { createdAt: "desc" },
+    });
+  }
+
+  createInvitation(householdId: string, userId: string, invitedById: string): Promise<InvitationWithDetails> {
+    return this.prisma.householdInvitation.create({
+      data: { householdId, userId, invitedById },
+      include: invitationInclude,
+    });
+  }
+
+  async deleteInvitation(id: number): Promise<void> {
+    await this.prisma.householdInvitation.delete({ where: { id } });
   }
 
   async removeMember(householdId: string, userId: string): Promise<void> {
-    await this.prisma.householdMember.delete({
-      where: { householdId_userId: { householdId, userId } },
-    });
+    await this.prisma.$transaction([
+      this.prisma.householdMember.delete({ where: { householdId_userId: { householdId, userId } } }),
+      this.prisma.user.updateMany({ where: { id: userId, defaultHouseholdId: householdId }, data: { defaultHouseholdId: null } }),
+    ]);
   }
 
   countOwners(householdId: string): Promise<number> {
@@ -156,7 +199,8 @@ export class HouseholdRepository implements IHouseholdRepository {
     return this.prisma.shoppingListItem.findMany({
       where: { householdId },
       include: shoppingListItemInclude,
-      orderBy: { createdAt: "desc" },
+      // Items worked out from the plan share a date: they stay in department order.
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     });
   }
 
@@ -191,5 +235,10 @@ export class HouseholdRepository implements IHouseholdRepository {
 
   async deleteShoppingListItem(itemId: number): Promise<void> {
     await this.prisma.shoppingListItem.delete({ where: { id: itemId } });
+  }
+
+  async deleteCheckedShoppingListItems(householdId: string): Promise<number> {
+    const { count } = await this.prisma.shoppingListItem.deleteMany({ where: { householdId, isChecked: true } });
+    return count;
   }
 }

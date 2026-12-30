@@ -3,7 +3,8 @@ import { IGenericRepository } from "../interfaces/generic.repository.interface.j
 import { AppError } from "../errors/appError.js";
 import { ErrorCodes } from "../errors/errorCode.js";
 import { CreateInput, UpdateInput, GetManyInput, DeleteInput, AddConversionInput } from "../validators/units.schema.js";
-import { buildSearchWhere, translationSelect } from "./crud.service.helpers.js";
+import { findFactor, findIngredientFactor } from "../utils/conversions.js";
+import { assertFound, assertNameIsFree, listNamedItems } from "./crud.service.helpers.js";
 
 type UnitRepo = IGenericRepository<
   Unit,
@@ -13,14 +14,23 @@ type UnitRepo = IGenericRepository<
   Prisma.UnitFindManyArgs
 >;
 
+const details = {
+  id: true,
+  type: true,
+  code: true,
+  translations: { select: { name: true, languageId: true } },
+} satisfies Prisma.UnitSelect;
+
 export class UnitsService {
   // `prisma` is used directly for the conversions table, which the generic
   // CRUD repo (built for the Unit model itself) doesn't cover.
   constructor(private repo: UnitRepo, private prisma: PrismaClient) {}
 
   async create(data: CreateInput, languageId: number) {
+    await assertNameIsFree(this.prisma.unitTranslation, "unitId", { name: data.name, languageId });
     const result = await this.repo.create({
       type: data.type,
+      code: data.code,
       translations: {
         create: {
           name: data.name,
@@ -32,10 +42,17 @@ export class UnitsService {
   }
 
   async update(id: number, data: UpdateInput, languageId: number) {
+    if (data.name !== undefined) {
+      await assertNameIsFree(this.prisma.unitTranslation, "unitId", { name: data.name, languageId, exceptId: id });
+    }
+    if (data.type !== undefined) {
+      await this.assertTypeCanChange(id, data.type);
+    }
     const result = await this.repo.update(
       { id },
       {
         type: data.type,
+        code: data.code,
         translations: data.name !== undefined ? {
           upsert: {
             where: { unitId_languageId: { unitId: id, languageId } },
@@ -48,15 +65,13 @@ export class UnitsService {
     return { result };
   }
 
-  async getMany(query: GetManyInput, languageId: number) {
-    const result = await this.repo.findMany({
-      where: buildSearchWhere(query.search, languageId),
-      select: {
-        id: true,
-        type: true,
-        translations: translationSelect({ name: true }, languageId)
-      }
-    });
+  async getMany(query: GetManyInput, languageOrder: number[]) {
+    const items = await this.prisma.unit.findMany({ select: details });
+    return listNamedItems(items, query, languageOrder);
+  }
+
+  async get(id: number) {
+    const result = assertFound(await this.prisma.unit.findUnique({ where: { id }, select: details }));
     return { result };
   }
 
@@ -67,11 +82,36 @@ export class UnitsService {
     return { result };
   }
 
+  // Each pair of units has one conversion, whichever way round it is entered:
+  // a new value replaces the old one. It must agree with what the other
+  // conversions already imply, e.g. 1 l = 100 cl and 1 cl = 10 ml.
   async addConversion(unitId: number, data: AddConversionInput) {
-    const result = await this.prisma.conversionUnit.upsert({
-      where: { baseId_targetId: { baseId: unitId, targetId: data.targetUnitId } },
-      create: { baseId: unitId, targetId: data.targetUnitId, factor: data.factor },
-      update: { factor: data.factor },
+    const { targetUnitId, factor } = data;
+    if (unitId === targetUnitId) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, { message: "A unit can't be converted to itself" });
+    }
+
+    const base = assertFound(await this.prisma.unit.findUnique({ where: { id: unitId } }));
+    const target = assertFound(await this.prisma.unit.findUnique({ where: { id: targetUnitId } }));
+    if (base.type !== target.type) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, { message: "Both units must have the same type" });
+    }
+
+    const ids = [unitId, targetUnitId];
+    const others = (await this.prisma.conversionUnit.findMany())
+      .filter((conversion) => !(ids.includes(conversion.baseId) && ids.includes(conversion.targetId)));
+    const expected = findFactor(others, unitId, targetUnitId);
+    if (expected !== null && Math.abs(factor / expected - 1) > 0.001) {
+      throw new AppError(ErrorCodes.CONVERSION_CONFLICT, { expectedFactor: expected });
+    }
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      await tx.conversionUnit.deleteMany({ where: { baseId: targetUnitId, targetId: unitId } });
+      return tx.conversionUnit.upsert({
+        where: { baseId_targetId: { baseId: unitId, targetId: targetUnitId } },
+        create: { baseId: unitId, targetId: targetUnitId, factor },
+        update: { factor },
+      });
     });
     return { result };
   }
@@ -87,28 +127,36 @@ export class UnitsService {
     });
   }
 
-  // Looks up a direct conversion first, then falls back to the inverse of a
-  // conversion defined the other way round, so admins only have to define
-  // one direction between any pair of units.
-  async convert(fromUnitId: number, toUnitId: number, quantity: number) {
-    if (fromUnitId === toUnitId) {
-      return { result: quantity };
+  // Follows conversions in either direction and through other units, so admins
+  // only have to link each unit to one other unit of the same type. Between
+  // types (weight, volume, pieces), the ingredient's density or average weight
+  // is used.
+  async convert(fromUnitId: number, toUnitId: number, quantity: number, ingredientId?: number) {
+    const conversions = await this.prisma.conversionUnit.findMany();
+    const direct = findFactor(conversions, fromUnitId, toUnitId);
+    if (direct !== null) {
+      return { result: quantity * direct };
+    }
+    if (ingredientId === undefined) {
+      throw new AppError(ErrorCodes.CONVERSION_NOT_FOUND);
     }
 
-    const direct = await this.prisma.conversionUnit.findUnique({
-      where: { baseId_targetId: { baseId: fromUnitId, targetId: toUnitId } },
-    });
-    if (direct) {
-      return { result: quantity * direct.factor };
+    const ingredient = assertFound(await this.prisma.ingredient.findUnique({ where: { id: ingredientId } }));
+    const units = await this.prisma.unit.findMany({ select: { id: true, type: true, code: true } });
+    const factor = findIngredientFactor({ units, conversions }, fromUnitId, toUnitId, ingredient);
+    if (factor === null) {
+      throw new AppError(ErrorCodes.CONVERSION_NOT_FOUND);
     }
+    return { result: quantity * factor };
+  }
 
-    const inverse = await this.prisma.conversionUnit.findUnique({
-      where: { baseId_targetId: { baseId: toUnitId, targetId: fromUnitId } },
-    });
-    if (inverse) {
-      return { result: quantity / inverse.factor };
+  private async assertTypeCanChange(id: number, type: Unit["type"]) {
+    const unit = assertFound(await this.prisma.unit.findUnique({
+      where: { id },
+      include: { _count: { select: { conversionsFrom: true, conversionsTo: true } } },
+    }));
+    if (unit.type !== type && unit._count.conversionsFrom + unit._count.conversionsTo > 0) {
+      throw new AppError(ErrorCodes.RESOURCE_IN_USE, { message: "Remove this unit's conversions before changing its type" });
     }
-
-    throw new AppError(ErrorCodes.CONVERSION_NOT_FOUND);
   }
 }

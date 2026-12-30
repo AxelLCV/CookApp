@@ -9,9 +9,13 @@ declare module "express-serve-static-core" {
     };
     user?: {
       id: string;
+      // Empty for tokens issued before devices were recorded.
+      sessionId?: string;
       username?: string;
       roles?: string[];
       languageId: number;
+      // Every language id, from the best to the worst for this user.
+      languageOrder: number[];
     };
   }
 }

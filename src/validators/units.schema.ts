@@ -1,13 +1,14 @@
 import { z } from "zod";
-import { idParamSchema } from "./common.schema.js";
+import { bodyId, idParamSchema, nameSchema, urlId } from "./common.schema.js";
 
-export { getManySchema, deleteSchema } from "./common.schema.js";
+export { getManySchema, getSchema, deleteSchema } from "./common.schema.js";
 export type { GetManyInput, DeleteInput } from "./common.schema.js";
 
 export const createSchema = {
   body: z.object({
-    name: z.string(),
+    name: nameSchema,
     type: z.enum(["WEIGHT", "VOLUME", "QUANTITY"]),
+    code: z.string().trim().min(1).max(20).nullable().optional(),
   }),
 };
 
@@ -23,7 +24,7 @@ export type UpdateInput = z.infer<typeof updateSchema.body>;
 export const addConversionSchema = {
   params: idParamSchema,
   body: z.object({
-    targetUnitId: z.number().int(),
+    targetUnitId: bodyId,
     factor: z.number().positive(),
   }),
 };
@@ -36,8 +37,8 @@ export const getConversionsSchema = {
 
 export const removeConversionSchema = {
   params: z.object({
-    id: z.coerce.number(),
-    targetUnitId: z.coerce.number(),
+    id: urlId,
+    targetUnitId: urlId,
   }),
 };
 
@@ -45,9 +46,11 @@ export type RemoveConversionParams = z.infer<typeof removeConversionSchema.param
 
 export const convertQuerySchema = {
   query: z.object({
-    fromUnitId: z.coerce.number().int(),
-    toUnitId: z.coerce.number().int(),
-    quantity: z.coerce.number(),
+    fromUnitId: urlId,
+    toUnitId: urlId,
+    quantity: z.coerce.number().nonnegative(),
+    // Needed to go from a weight to a volume or a number of pieces.
+    ingredientId: urlId.optional(),
   }),
 };
 

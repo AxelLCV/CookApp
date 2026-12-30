@@ -40,8 +40,8 @@ export const unitsController = {
   }),
 
   convert: asyncHandler(async (req: Request, res: Response, _next: NextFunction) => {
-    const { fromUnitId, toUnitId, quantity } = req.validated!.query;
-    const result = await unitsService.convert(fromUnitId, toUnitId, quantity);
+    const { fromUnitId, toUnitId, quantity, ingredientId } = req.validated!.query;
+    const result = await unitsService.convert(fromUnitId, toUnitId, quantity, ingredientId);
     return res.status(200).json(result);
   }),
 };

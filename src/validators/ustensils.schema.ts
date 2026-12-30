@@ -1,13 +1,13 @@
 import { z } from "zod";
-import { idParamSchema } from "./common.schema.js";
+import { idParamSchema, nameSchema } from "./common.schema.js";
 
-export { getManySchema, deleteSchema } from "./common.schema.js";
+export { getManySchema, getSchema, deleteSchema } from "./common.schema.js";
 export type { GetManyInput, DeleteInput } from "./common.schema.js";
 
 export const createSchema = {
   body: z.object({
-    name: z.string(),
-    image: z.string().url().optional(),
+    name: nameSchema,
+    image: z.string().url().nullable().optional(),
   }),
 };
 

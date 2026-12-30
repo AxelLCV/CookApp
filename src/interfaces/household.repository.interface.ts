@@ -4,6 +4,7 @@ import {
   HouseholdIngredientWithDetails,
   HouseholdUstensilWithDetails,
   ShoppingListItemWithDetails,
+  InvitationWithDetails,
 } from "../repositories/household.repository.js";
 
 export interface IHouseholdRepository {
@@ -13,8 +14,14 @@ export interface IHouseholdRepository {
   update(id: string, name: string): Promise<Household>;
   delete(id: string): Promise<Household>;
   findMember(householdId: string, userId: string): Promise<HouseholdMember | null>;
-  addMember(householdId: string, userId: string, role: HouseholdRole): Promise<HouseholdMember>;
+  addMember(householdId: string, userId: string, role: HouseholdRole, sharesDiet: boolean): Promise<HouseholdMember>;
+  updateMemberRole(householdId: string, userId: string, role: HouseholdRole): Promise<HouseholdMember>;
   removeMember(householdId: string, userId: string): Promise<void>;
+
+  findInvitation(id: number): Promise<InvitationWithDetails | null>;
+  findInvitations(where: { householdId?: string; userId?: string }): Promise<InvitationWithDetails[]>;
+  createInvitation(householdId: string, userId: string, invitedById: string): Promise<InvitationWithDetails>;
+  deleteInvitation(id: number): Promise<void>;
   countOwners(householdId: string): Promise<number>;
 
   findIngredients(householdId: string): Promise<HouseholdIngredientWithDetails[]>;
@@ -39,4 +46,5 @@ export interface IHouseholdRepository {
     data: { quantity?: number; unitId?: number; isChecked?: boolean }
   ): Promise<ShoppingListItemWithDetails>;
   deleteShoppingListItem(itemId: number): Promise<void>;
+  deleteCheckedShoppingListItems(householdId: string): Promise<number>;
 }

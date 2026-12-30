@@ -11,7 +11,8 @@ const ustensilsService = new UstensilsService(
     Prisma.UstensilUpdateInput | Prisma.UstensilUncheckedUpdateInput,
     Prisma.UstensilWhereUniqueInput,
     Prisma.UstensilFindManyArgs
-  >(prisma.ustensil)
+  >(prisma.ustensil),
+  prisma
 );
 
 export const ustensilsController = createCrudController(ustensilsService);

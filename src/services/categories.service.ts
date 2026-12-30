@@ -1,7 +1,7 @@
-import { Category, Prisma } from "../generated/prisma/client.js";
+import { PrismaClient, Category, Prisma } from "../generated/prisma/client.js";
 import { IGenericRepository } from "../interfaces/generic.repository.interface.js";
 import { CreateInput, UpdateInput, GetManyInput, DeleteInput } from "../validators/categories.schema.js";
-import { buildSearchWhere, translationSelect } from "./crud.service.helpers.js";
+import { assertFound, assertNameIsFree, listNamedItems } from "./crud.service.helpers.js";
 
 type CategoryRepo = IGenericRepository<
   Category,
@@ -11,10 +11,18 @@ type CategoryRepo = IGenericRepository<
   Prisma.CategoryFindManyArgs
 >;
 
+const details = {
+  id: true,
+  translations: { select: { name: true, languageId: true } },
+} satisfies Prisma.CategorySelect;
+
 export class CategoriesService {
-  constructor(private repo: CategoryRepo) {}
+  // `prisma` is used directly for what the generic CRUD repo doesn't cover:
+  // reading the translations.
+  constructor(private repo: CategoryRepo, private prisma: PrismaClient) {}
 
   async create(data: CreateInput, languageId: number) {
+    await assertNameIsFree(this.prisma.categoryTranslation, "categoryId", { name: data.name, languageId });
     const result = await this.repo.create({
       translations: {
         create: {
@@ -27,6 +35,9 @@ export class CategoriesService {
   }
 
   async update(id: number, data: UpdateInput, languageId: number) {
+    if (data.name !== undefined) {
+      await assertNameIsFree(this.prisma.categoryTranslation, "categoryId", { name: data.name, languageId, exceptId: id });
+    }
     const result = await this.repo.update(
       { id },
       {
@@ -42,14 +53,13 @@ export class CategoriesService {
     return { result };
   }
 
-  async getMany(query: GetManyInput, languageId: number) {
-    const result = await this.repo.findMany({
-      where: buildSearchWhere(query.search, languageId),
-      select: {
-        id: true,
-        translations: translationSelect({ name: true }, languageId)
-      }
-    });
+  async getMany(query: GetManyInput, languageOrder: number[]) {
+    const items = await this.prisma.category.findMany({ select: details });
+    return listNamedItems(items, query, languageOrder);
+  }
+
+  async get(id: number) {
+    const result = assertFound(await this.prisma.category.findUnique({ where: { id }, select: details }));
     return { result };
   }
 

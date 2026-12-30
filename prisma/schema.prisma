@@ -32,6 +32,47 @@ enum UnitType {
   QUANTITY
 }
 
+// The 14 allergens that must be declared in the European Union.
+enum Allergen {
+  GLUTEN
+  CRUSTACEANS
+  EGGS
+  FISH
+  PEANUTS
+  SOYBEANS
+  MILK
+  NUTS
+  CELERY
+  MUSTARD
+  SESAME
+  SULPHITES
+  LUPIN
+  MOLLUSCS
+}
+
+enum Diet {
+  VEGETARIAN
+  VEGAN
+  PESCATARIAN
+  NO_PORK
+  NO_ALCOHOL
+}
+
+// Where an ingredient comes from. ANIMAL_PRODUCT is milk, eggs, honey...;
+// FISH includes seafood; MEAT includes gelatine, lard and animal rennet.
+enum IngredientOrigin {
+  PLANT
+  ANIMAL_PRODUCT
+  FISH
+  MEAT
+}
+
+// What to do with recipes that go against the user's diets or allergies.
+enum UnsuitableRecipes {
+  FLAG
+  HIDE
+}
+
 enum HouseholdRole {
   OWNER
   MEMBER
@@ -50,64 +91,276 @@ model Language {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  users                  User[]                  @relation("UserLanguage")
-  recipeTranslations     RecipeTranslation[]     @relation("RecipeTranslationLanguage")
-  recipeStepTranslations RecipeStepTranslation[] @relation("RecipeStepTranslationLanguage")
-  ingredientTranslations IngredientTranslation[] @relation("IngredientTranslationLanguage")
-  unitTranslations       UnitTranslation[]       @relation("UnitTranslationLanguage")
-  departmentTranslations DepartmentTranslation[] @relation("DepartmentTranslationLanguage")
-  ustensilTranslations   UstensilTranslation[]   @relation("UstensilTranslationLanguage")
-  tagTranslations        TagTranslation[]        @relation("TagTranslationLanguage")
-  categoryTranslations   CategoryTranslation[]   @relation("CategoryTranslationLanguage")
-  wineTranslations       WineTranslation[]       @relation("WineTranslationLanguage")
-  reviews                Review[]                @relation("ReviewLanguage")
+  users                        User[]                        @relation("UserLanguage")
+  recipeTranslations           RecipeTranslation[]           @relation("RecipeTranslationLanguage")
+  recipeStepTranslations       RecipeStepTranslation[]       @relation("RecipeStepTranslationLanguage")
+  ingredientTranslations       IngredientTranslation[]       @relation("IngredientTranslationLanguage")
+  unitTranslations             UnitTranslation[]             @relation("UnitTranslationLanguage")
+  departmentTranslations       DepartmentTranslation[]       @relation("DepartmentTranslationLanguage")
+  ustensilTranslations         UstensilTranslation[]         @relation("UstensilTranslationLanguage")
+  tagTranslations              TagTranslation[]              @relation("TagTranslationLanguage")
+  categoryTranslations         CategoryTranslation[]         @relation("CategoryTranslationLanguage")
+  beverageTranslations         BeverageTranslation[]         @relation("BeverageTranslationLanguage")
+  beverageCategoryTranslations BeverageCategoryTranslation[] @relation("BeverageCategoryTranslationLanguage")
+  reviews                      Review[]                      @relation("ReviewLanguage")
+
+  mealTypeTranslations MealTypeTranslation[] @relation("MealTypeTranslationLanguage")
 
   @@index([code])
-  @@index([locale])
   @@map("languages")
 }
 
 model User {
-  id         String    @id @default(cuid())
-  email      String    @unique
-  username   String    @unique
-  password   String
-  language   Language? @relation("UserLanguage", fields: [languageId], references: [id])
-  languageId Int?      @map("language_id")
-  roles      Role[]    @default([USER])
-  createdAt  DateTime  @default(now()) @map("created_at")
+  id           String    @id @default(cuid())
+  email        String    @unique
+  username     String    @unique
+  password     String
+  // Written inside every token: adding 1 signs the user out everywhere.
+  tokenVersion Int       @default(0) @map("token_version")
+  language     Language? @relation("UserLanguage", fields: [languageId], references: [id])
+  languageId   Int?      @map("language_id")
+  roles        Role[]    @default([USER])
+  createdAt    DateTime  @default(now()) @map("created_at")
 
-  recipes                Recipe[]           @relation("RecipeAuthor")
-  reviews                Review[]           @relation("ReviewUser")
-  favorites              Favorite[]         @relation("UserFavorite")
-  householdMemberships   HouseholdMember[]  @relation("HouseholdMemberUser")
-  shoppingListItemsAdded ShoppingListItem[] @relation("ShoppingListItemAddedBy")
+  avatar          String?
+  bio             String?   @db.VarChar(500)
+  // Empty until the address is confirmed, and again whenever it changes.
+  emailVerifiedAt DateTime? @map("email_verified_at")
+
+  diets              Diet[]            @default([])
+  allergies          Allergen[]        @default([])
+  unsuitableRecipes  UnsuitableRecipes @default(FLAG) @map("unsuitable_recipes")
+  defaultPortions    Int?              @map("default_portions")
+  defaultHousehold   Household?        @relation("UserDefaultHousehold", fields: [defaultHouseholdId], references: [id], onDelete: SetNull)
+  defaultHouseholdId String?           @map("default_household_id")
+
+  personalHousehold      Household?            @relation("PersonalHousehold")
+  dislikedIngredients    DislikedIngredient[]  @relation("DislikedIngredientUser")
+  sessions               UserSession[]         @relation("UserSession")
+  emailVerification      EmailVerification?    @relation("UserEmailVerification")
+  cookedRecipes          CookedRecipe[]        @relation("CookedRecipeUser")
+  collections            Collection[]          @relation("CollectionUser")
+  recipes                Recipe[]              @relation("RecipeAuthor")
+  reviews                Review[]              @relation("ReviewUser")
+  favorites              Favorite[]            @relation("UserFavorite")
+  householdMemberships   HouseholdMember[]     @relation("HouseholdMemberUser")
+  shoppingListItemsAdded ShoppingListItem[]    @relation("ShoppingListItemAddedBy")
+  invitationsReceived    HouseholdInvitation[] @relation("HouseholdInvitationUser")
+  invitationsSent        HouseholdInvitation[] @relation("HouseholdInvitationInvitedBy")
 
   @@index([languageId])
-  @@index([email])
-  @@index([username])
+  @@index([defaultHouseholdId])
   @@map("users")
 }
 
+// One signed-in device. Deleting the row signs that device out.
+model UserSession {
+  id         String   @id @default(cuid())
+  user       User     @relation("UserSession", fields: [userId], references: [id], onDelete: Cascade)
+  userId     String   @map("user_id")
+  deviceName String?  @map("device_name") @db.VarChar(100)
+  userAgent  String?  @map("user_agent") @db.VarChar(300)
+  createdAt  DateTime @default(now()) @map("created_at")
+  lastUsedAt DateTime @default(now()) @map("last_used_at")
+  expiresAt  DateTime @map("expires_at")
+
+  @@index([userId])
+  @@map("users_sessions")
+}
+
+// The code last sent to confirm an address. Only its hash is kept.
+model EmailVerification {
+  user      User     @relation("UserEmailVerification", fields: [userId], references: [id], onDelete: Cascade)
+  userId    String   @id @map("user_id")
+  email     String
+  codeHash  String   @map("code_hash")
+  attempts  Int      @default(0)
+  sentAt    DateTime @default(now()) @map("sent_at")
+  expiresAt DateTime @map("expires_at")
+
+  @@map("email_verifications")
+}
+
+model DislikedIngredient {
+  user         User       @relation("DislikedIngredientUser", fields: [userId], references: [id], onDelete: Cascade)
+  userId       String     @map("user_id")
+  ingredient   Ingredient @relation("DislikedIngredient", fields: [ingredientId], references: [id], onDelete: Cascade)
+  ingredientId Int        @map("ingredient_id")
+
+  @@id([userId, ingredientId])
+  @@index([ingredientId])
+  @@map("users_disliked_ingredients")
+}
+
+// "I cooked this". The recipe's name is kept, so that the private notes still
+// make sense after its author deletes it.
+model CookedRecipe {
+  id         Int      @id @default(autoincrement())
+  user       User     @relation("CookedRecipeUser", fields: [userId], references: [id], onDelete: Cascade)
+  userId     String   @map("user_id")
+  recipe     Recipe?  @relation("CookedRecipe", fields: [recipeId], references: [id], onDelete: SetNull)
+  recipeId   Int?     @map("recipe_id")
+  recipeName String   @map("recipe_name")
+  cookedAt   DateTime @default(now()) @map("cooked_at")
+  portions   Int?
+  note       String?
+
+  // Set when it was marked as cooked from the meal plan.
+  plannedMeal   PlannedMeal? @relation("CookedPlannedMeal", fields: [plannedMealId], references: [id], onDelete: SetNull)
+  plannedMealId Int?         @unique @map("planned_meal_id")
+
+  @@index([userId, cookedAt])
+  @@index([recipeId])
+  @@map("cooked_recipes")
+}
+
+// A user's private list of recipes, e.g. "Christmas".
+model Collection {
+  id        Int      @id @default(autoincrement())
+  name      String   @db.VarChar(100)
+  user      User     @relation("CollectionUser", fields: [userId], references: [id], onDelete: Cascade)
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  recipes CollectionRecipe[] @relation("CollectionRecipeCollection")
+
+  @@unique([userId, name])
+  @@map("collections")
+}
+
+// Lunch, dinner... Others can be added like any other reference item.
+model MealType {
+  id       Int     @id @default(autoincrement())
+  // Stable name for the types that come with the app, whatever the language.
+  code     String? @unique @db.VarChar(20)
+  // Order within a day.
+  position Int     @default(100)
+
+  translations   MealTypeTranslation[] @relation("MealTypeTranslation")
+  typicalMeals   TypicalMeal[]         @relation("TypicalMealType")
+  mealHeadcounts MealHeadcount[]       @relation("MealHeadcountType")
+  plannedMeals   PlannedMeal[]         @relation("PlannedMealType")
+
+  @@map("meal_types")
+}
+
+model MealTypeTranslation {
+  id         Int      @id @default(autoincrement())
+  name       String
+  language   Language @relation("MealTypeTranslationLanguage", fields: [languageId], references: [id])
+  languageId Int      @map("language_id")
+  mealType   MealType @relation("MealTypeTranslation", fields: [mealTypeId], references: [id], onDelete: Cascade)
+  mealTypeId Int      @map("meal_type_id")
+
+  @@unique([mealTypeId, languageId])
+  @@index([languageId])
+  @@map("meal_types_translations")
+}
+
+// The household's typical week: who eats, for each day and meal. Every week
+// follows it, except where a MealHeadcount says otherwise.
+model TypicalMeal {
+  household   Household @relation("TypicalMealHousehold", fields: [householdId], references: [id], onDelete: Cascade)
+  householdId String    @map("household_id")
+  // 1 is Monday, 7 is Sunday.
+  weekday     Int
+  mealType    MealType  @relation("TypicalMealType", fields: [mealTypeId], references: [id], onDelete: Restrict)
+  mealTypeId  Int       @map("meal_type_id")
+  atHome      Int       @map("at_home")
+  // Portions to take away, e.g. to work. Both at 0: no meal needed.
+  toGo        Int       @map("to_go")
+
+  @@id([householdId, weekday, mealTypeId])
+  @@index([mealTypeId])
+  @@map("typical_meals")
+}
+
+// An exception to the typical week, for one meal of one date.
+model MealHeadcount {
+  household   Household @relation("MealHeadcountHousehold", fields: [householdId], references: [id], onDelete: Cascade)
+  householdId String    @map("household_id")
+  date        DateTime  @db.Date
+  mealType    MealType  @relation("MealHeadcountType", fields: [mealTypeId], references: [id], onDelete: Restrict)
+  mealTypeId  Int       @map("meal_type_id")
+  atHome      Int       @map("at_home")
+  toGo        Int       @map("to_go")
+
+  @@id([householdId, date, mealTypeId])
+  @@index([mealTypeId])
+  @@map("meal_headcounts")
+}
+
+// A dish of the meal plan: a recipe, or just a note such as "restaurant". One
+// meal can have several.
+model PlannedMeal {
+  id          Int       @id @default(autoincrement())
+  household   Household @relation("PlannedMealHousehold", fields: [householdId], references: [id], onDelete: Cascade)
+  householdId String    @map("household_id")
+  date        DateTime  @db.Date
+  mealType    MealType  @relation("PlannedMealType", fields: [mealTypeId], references: [id], onDelete: Restrict)
+  mealTypeId  Int       @map("meal_type_id")
+  recipe      Recipe?   @relation("PlannedMealRecipe", fields: [recipeId], references: [id], onDelete: SetNull)
+  recipeId    Int?      @map("recipe_id")
+  // Kept so that the plan still makes sense once the recipe is deleted.
+  recipeName  String?   @map("recipe_name")
+  portions    Int?
+  note        String?   @db.VarChar(500)
+  cookedAt    DateTime? @map("cooked_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  cooked CookedRecipe? @relation("CookedPlannedMeal")
+
+  @@index([householdId, date])
+  @@index([mealTypeId])
+  @@index([recipeId])
+  @@map("planned_meals")
+}
+
+model CollectionRecipe {
+  collection   Collection @relation("CollectionRecipeCollection", fields: [collectionId], references: [id], onDelete: Cascade)
+  collectionId Int        @map("collection_id")
+  recipe       Recipe     @relation("CollectionRecipe", fields: [recipeId], references: [id], onDelete: Cascade)
+  recipeId     Int        @map("recipe_id")
+  addedAt      DateTime   @default(now()) @map("added_at")
+
+  @@id([collectionId, recipeId])
+  @@index([recipeId])
+  @@map("collections_recipes")
+}
+
 model Recipe {
-  id              Int       @id @default(autoincrement())
-  slug            String    @unique
+  id              Int         @id @default(autoincrement())
+  slug            String      @unique
   images          String[]
   part            Int
   difficulty      Difficulty?
   price           Float?
   note            Float?
-  preparationTime Int?      @map("preparation_time")
-  cookingTime     Int?      @map("cooking_time")
-  restTime        Int?      @map("rest_time")
-  isPublished     Boolean   @default(true)
-  createdAt       DateTime  @default(now()) @map("created_at")
-  modifiedAt      DateTime? @map("modified_at")
+  preparationTime Int?        @map("preparation_time")
+  cookingTime     Int?        @map("cooking_time")
+  restTime        Int?        @map("rest_time")
+  isPublished     Boolean     @default(true)
+  // Easy to take away, e.g. to work. Empty: nobody has said.
+  isPortable      Boolean?    @map("is_portable")
+  createdAt       DateTime    @default(now()) @map("created_at")
+  modifiedAt      DateTime?   @map("modified_at")
 
-  author   User   @relation("RecipeAuthor", fields: [authorId], references: [id])
-  authorId String @map("author_id")
+  // Empty once the author has deleted their account: published recipes stay.
+  author   User?   @relation("RecipeAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  authorId String? @map("author_id")
 
-  wines        RecipeWine[]        @relation("RecipeWine")
+  // Where the recipe comes from: a book, a website, a grandmother...
+  sourceName   String?       @map("source_name") @db.VarChar(200)
+  sourceUrl    String?       @map("source_url")
+  // Set on "my own version" of another recipe.
+  copiedFrom   Recipe?       @relation("RecipeCopy", fields: [copiedFromId], references: [id], onDelete: SetNull)
+  copiedFromId Int?          @map("copied_from_id")
+  copies       Recipe[]      @relation("RecipeCopy")
+  plannedMeals PlannedMeal[] @relation("PlannedMealRecipe")
+
+  cooked       CookedRecipe[]      @relation("CookedRecipe")
+  collections  CollectionRecipe[]  @relation("CollectionRecipe")
+  beverages    RecipeBeverage[]    @relation("RecipeBeverage")
   tags         RecipeTag[]         @relation("RecipeTag")
   ustensils    RecipeUstensil[]    @relation("RecipeUstensil")
   ingredients  RecipeIngredient[]  @relation("RecipeIngredient")
@@ -119,8 +372,8 @@ model Recipe {
 
   @@index([authorId])
   @@index([isPublished])
-  @@index([slug])
   @@index([createdAt])
+  @@index([copiedFromId])
   @@map("recipes")
 }
 
@@ -134,7 +387,6 @@ model RecipeTranslation {
   recipeId    Int      @map("recipe_id")
 
   @@unique([recipeId, languageId])
-  @@index([recipeId])
   @@index([languageId])
   @@map("recipes_translations")
 }
@@ -147,15 +399,30 @@ model RecipeStep {
   recipeId Int    @map("recipe_id")
 
   // Set when this step is "insert another recipe here" instead of free text.
-  subRecipe   Recipe? @relation("RecipeStepSubRecipe", fields: [subRecipeId], references: [id])
+  subRecipe   Recipe? @relation("RecipeStepSubRecipe", fields: [subRecipeId], references: [id], onDelete: Restrict)
   subRecipeId Int?    @map("sub_recipe_id")
 
+  timerSeconds Int?    @map("timer_seconds")
+  image        String?
+
+  ingredients  RecipeStepIngredient[]  @relation("RecipeStepIngredientStep")
   translations RecipeStepTranslation[] @relation("RecipeStepTranslation")
 
   @@unique([recipeId, position])
-  @@index([recipeId])
   @@index([subRecipeId])
   @@map("recipes_steps")
+}
+
+// The lines of the recipe's ingredient list that a step uses.
+model RecipeStepIngredient {
+  step   RecipeStep       @relation("RecipeStepIngredientStep", fields: [stepId], references: [id], onDelete: Cascade)
+  stepId Int              @map("step_id")
+  line   RecipeIngredient @relation("RecipeStepIngredientLine", fields: [lineId], references: [id], onDelete: Cascade)
+  lineId Int              @map("line_id")
+
+  @@id([stepId, lineId])
+  @@index([lineId])
+  @@map("recipes_steps_ingredients")
 }
 
 model RecipeStepTranslation {
@@ -167,7 +434,6 @@ model RecipeStepTranslation {
   stepId     Int        @map("step_id")
 
   @@unique([stepId, languageId])
-  @@index([stepId])
   @@index([languageId])
   @@map("recipes_steps_translations")
 }
@@ -180,13 +446,39 @@ model Ingredient {
   averageWeight Float?     @map("average_weight")
   image         String?
 
-  recipes           RecipeIngredient[]      @relation("RecipeIngredient")
-  households        HouseholdIngredient[]   @relation("HouseholdIngredient")
-  translations      IngredientTranslation[] @relation("IngredientTranslation")
-  units             IngredientUnit[]        @relation("IngredientUnit")
-  shoppingListItems ShoppingListItem[]      @relation("ShoppingListItemIngredient")
+  // An empty `allergens` list only means "none" once allergensChecked is true.
+  // The three others are empty as long as nobody has filled them in.
+  allergens        Allergen[]        @default([])
+  allergensChecked Boolean           @default(false) @map("allergens_checked")
+  origin           IngredientOrigin?
+  containsPork     Boolean?          @map("contains_pork")
+  containsAlcohol  Boolean?          @map("contains_alcohol")
+
+  // For 100 g: kcal, then grams.
+  calories Float?
+  protein  Float?
+  carbs    Float?
+  fat      Float?
+
+  // `price` buys `priceQuantity` of `priceUnit`, e.g. 2.40 for 6 pieces.
+  price         Float?
+  priceQuantity Float? @map("price_quantity")
+  priceUnit     Unit?  @relation("IngredientPriceUnit", fields: [priceUnitId], references: [id], onDelete: Restrict)
+  priceUnitId   Int?   @map("price_unit_id")
+
+  // Months (1 to 12) when it is in season. Empty: not filled in.
+  seasonMonths Int[] @default([]) @map("season_months")
+
+  dislikedBy        DislikedIngredient[]         @relation("DislikedIngredient")
+  substituteIn      RecipeIngredientSubstitute[] @relation("RecipeIngredientSubstitute")
+  recipes           RecipeIngredient[]           @relation("RecipeIngredient")
+  households        HouseholdIngredient[]        @relation("HouseholdIngredient")
+  translations      IngredientTranslation[]      @relation("IngredientTranslation")
+  units             IngredientUnit[]             @relation("IngredientUnit")
+  shoppingListItems ShoppingListItem[]           @relation("ShoppingListItemIngredient")
 
   @@index([departmentId])
+  @@index([priceUnitId])
   @@map("ingredients")
 }
 
@@ -199,7 +491,6 @@ model IngredientTranslation {
   ingredientId Int        @map("ingredient_id")
 
   @@unique([ingredientId, languageId])
-  @@index([ingredientId])
   @@index([languageId])
   @@map("ingredients_translations")
 }
@@ -207,14 +498,19 @@ model IngredientTranslation {
 model Unit {
   id   Int      @id @default(autoincrement())
   type UnitType
+  // Stable name used by the code, whatever the language: "g", "ml" and "piece"
+  // are what density and average weight are expressed in.
+  code String?  @unique @db.VarChar(20)
 
-  ingredients          IngredientUnit[]      @relation("IngredientUnit")
-  recipeIngredients    RecipeIngredient[]    @relation("RecipeIngredientUnit")
-  householdIngredients HouseholdIngredient[] @relation("HouseholdIngredientUnit")
-  translations         UnitTranslation[]     @relation("UnitTranslation")
-  conversionsFrom      ConversionUnit[]      @relation("Base")
-  conversionsTo        ConversionUnit[]      @relation("Target")
-  shoppingListItems    ShoppingListItem[]    @relation("ShoppingListItemUnit")
+  ingredients          IngredientUnit[]             @relation("IngredientUnit")
+  recipeIngredients    RecipeIngredient[]           @relation("RecipeIngredientUnit")
+  householdIngredients HouseholdIngredient[]        @relation("HouseholdIngredientUnit")
+  translations         UnitTranslation[]            @relation("UnitTranslation")
+  conversionsFrom      ConversionUnit[]             @relation("Base")
+  conversionsTo        ConversionUnit[]             @relation("Target")
+  shoppingListItems    ShoppingListItem[]           @relation("ShoppingListItemUnit")
+  ingredientPrices     Ingredient[]                 @relation("IngredientPriceUnit")
+  substitutes          RecipeIngredientSubstitute[] @relation("RecipeIngredientSubstituteUnit")
 
   @@index([type])
   @@map("units")
@@ -229,33 +525,30 @@ model UnitTranslation {
   unitId     Int      @map("unit_id")
 
   @@unique([unitId, languageId])
-  @@index([unitId])
   @@index([languageId])
   @@map("units_translations")
 }
 
 model ConversionUnit {
-  base     Unit  @relation("Base", fields: [baseId], references: [id])
+  base     Unit  @relation("Base", fields: [baseId], references: [id], onDelete: Cascade)
   baseId   Int   @map("base_id")
-  target   Unit  @relation("Target", fields: [targetId], references: [id])
+  target   Unit  @relation("Target", fields: [targetId], references: [id], onDelete: Cascade)
   targetId Int   @map("target_id")
   factor   Float
 
   @@id([baseId, targetId])
-  @@index([baseId])
   @@index([targetId])
   @@map("conversions_units")
 }
 
 model IngredientUnit {
-  ingredient   Ingredient @relation("IngredientUnit", fields: [ingredientId], references: [id])
+  ingredient   Ingredient @relation("IngredientUnit", fields: [ingredientId], references: [id], onDelete: Cascade)
   ingredientId Int        @map("ingredient_id")
-  unit         Unit       @relation("IngredientUnit", fields: [unitId], references: [id])
+  unit         Unit       @relation("IngredientUnit", fields: [unitId], references: [id], onDelete: Cascade)
   unitId       Int        @map("unit_id")
   isDefault    Boolean    @default(false) @map("is_default")
 
   @@id([ingredientId, unitId])
-  @@index([ingredientId])
   @@index([unitId])
   @@map("ingredients_units")
 }
@@ -277,7 +570,6 @@ model DepartmentTranslation {
   departmentId Int        @map("department_id")
 
   @@unique([departmentId, languageId])
-  @@index([departmentId])
   @@index([languageId])
   @@map("departments_translations")
 }
@@ -302,7 +594,6 @@ model UstensilTranslation {
   ustensilId Int      @map("ustensil_id")
 
   @@unique([ustensilId, languageId])
-  @@index([ustensilId])
   @@index([languageId])
   @@map("ustensils_translations")
 }
@@ -328,7 +619,6 @@ model TagTranslation {
   tagId      Int      @map("tag_id")
 
   @@unique([tagId, languageId])
-  @@index([tagId])
   @@index([languageId])
   @@map("tags_translations")
 }
@@ -351,47 +641,72 @@ model CategoryTranslation {
   categoryId Int      @map("category_id")
 
   @@unique([categoryId, languageId])
-  @@index([categoryId])
   @@index([languageId])
   @@map("categories_translations")
 }
 
-model Wine {
-  id    Int     @id @default(autoincrement())
-  image String?
+// What goes with a recipe: wine, beer, tea...
+model Beverage {
+  id         Int              @id @default(autoincrement())
+  image      String?
+  category   BeverageCategory @relation(fields: [categoryId], references: [id])
+  categoryId Int              @map("category_id")
 
-  recipes      RecipeWine[]      @relation("RecipeWine")
-  translations WineTranslation[] @relation("WineTranslation")
+  recipes      RecipeBeverage[]      @relation("RecipeBeverage")
+  translations BeverageTranslation[] @relation("BeverageTranslation")
 
-  @@map("wines")
+  @@index([categoryId])
+  @@map("beverages")
 }
 
-model WineTranslation {
+model BeverageTranslation {
   id         Int      @id @default(autoincrement())
   name       String
   country    String?
   region     String?
-  language   Language @relation("WineTranslationLanguage", fields: [languageId], references: [id])
+  language   Language @relation("BeverageTranslationLanguage", fields: [languageId], references: [id])
   languageId Int      @map("language_id")
-  wine       Wine     @relation("WineTranslation", fields: [wineId], references: [id], onDelete: Cascade)
-  wineId     Int      @map("wine_id")
+  beverage   Beverage @relation("BeverageTranslation", fields: [beverageId], references: [id], onDelete: Cascade)
+  beverageId Int      @map("beverage_id")
 
-  @@unique([wineId, languageId])
-  @@index([wineId])
+  @@unique([beverageId, languageId])
   @@index([languageId])
-  @@map("wines_translations")
+  @@map("beverages_translations")
 }
 
-model RecipeWine {
-  recipe   Recipe @relation("RecipeWine", fields: [recipeId], references: [id], onDelete: Cascade)
-  recipeId Int    @map("recipe_id")
-  wine     Wine   @relation("RecipeWine", fields: [wineId], references: [id])
-  wineId   Int    @map("wine_id")
+model BeverageCategory {
+  id   Int     @id @default(autoincrement())
+  // Stable name for the categories the code knows, whatever the language.
+  code String? @unique @db.VarChar(20)
 
-  @@id([recipeId, wineId])
-  @@index([recipeId])
-  @@index([wineId])
-  @@map("recipes_wines")
+  beverages    Beverage[]
+  translations BeverageCategoryTranslation[] @relation("BeverageCategoryTranslation")
+
+  @@map("beverages_categories")
+}
+
+model BeverageCategoryTranslation {
+  id         Int              @id @default(autoincrement())
+  name       String
+  language   Language         @relation("BeverageCategoryTranslationLanguage", fields: [languageId], references: [id])
+  languageId Int              @map("language_id")
+  category   BeverageCategory @relation("BeverageCategoryTranslation", fields: [categoryId], references: [id], onDelete: Cascade)
+  categoryId Int              @map("category_id")
+
+  @@unique([categoryId, languageId])
+  @@index([languageId])
+  @@map("beverages_categories_translations")
+}
+
+model RecipeBeverage {
+  recipe     Recipe   @relation("RecipeBeverage", fields: [recipeId], references: [id], onDelete: Cascade)
+  recipeId   Int      @map("recipe_id")
+  beverage   Beverage @relation("RecipeBeverage", fields: [beverageId], references: [id])
+  beverageId Int      @map("beverage_id")
+
+  @@id([recipeId, beverageId])
+  @@index([beverageId])
+  @@map("recipes_beverages")
 }
 
 model RecipeTag {
@@ -401,7 +716,6 @@ model RecipeTag {
   tagId    Int    @map("tag_id")
 
   @@id([recipeId, tagId])
-  @@index([recipeId])
   @@index([tagId])
   @@map("recipes_tags")
 }
@@ -413,12 +727,16 @@ model RecipeUstensil {
   ustensilId Int      @map("ustensil_id")
 
   @@id([recipeId, ustensilId])
-  @@index([recipeId])
   @@index([ustensilId])
   @@map("recipes_ustensils")
 }
 
+// One line of the ingredient list. The same ingredient can appear on several
+// lines, e.g. butter in the dough and again in the sauce.
 model RecipeIngredient {
+  id           Int        @id @default(autoincrement())
+  position     Int
+  section      String?
   recipe       Recipe     @relation("RecipeIngredient", fields: [recipeId], references: [id], onDelete: Cascade)
   recipeId     Int        @map("recipe_id")
   ingredient   Ingredient @relation("RecipeIngredient", fields: [ingredientId], references: [id])
@@ -426,18 +744,39 @@ model RecipeIngredient {
   unit         Unit       @relation("RecipeIngredientUnit", fields: [unitId], references: [id])
   unitId       Int        @map("unit_id")
   quantity     Float
+  isOptional   Boolean    @default(false) @map("is_optional")
+  // How to prepare it, e.g. "finely chopped".
+  note         String?    @db.VarChar(200)
 
-  @@id([recipeId, ingredientId])
-  @@index([recipeId])
+  substitutes RecipeIngredientSubstitute[] @relation("RecipeIngredientSubstituteLine")
+  steps       RecipeStepIngredient[]       @relation("RecipeStepIngredientLine")
+
+  @@unique([recipeId, position])
   @@index([ingredientId])
   @@index([unitId])
   @@map("recipes_ingredients")
 }
 
+// What can replace a line of the list. Without a quantity: the same amount.
+model RecipeIngredientSubstitute {
+  line         RecipeIngredient @relation("RecipeIngredientSubstituteLine", fields: [lineId], references: [id], onDelete: Cascade)
+  lineId       Int              @map("line_id")
+  ingredient   Ingredient       @relation("RecipeIngredientSubstitute", fields: [ingredientId], references: [id], onDelete: Restrict)
+  ingredientId Int              @map("ingredient_id")
+  quantity     Float?
+  unit         Unit?            @relation("RecipeIngredientSubstituteUnit", fields: [unitId], references: [id], onDelete: Restrict)
+  unitId       Int?             @map("unit_id")
+
+  @@id([lineId, ingredientId])
+  @@index([ingredientId])
+  @@index([unitId])
+  @@map("recipes_ingredients_substitutes")
+}
+
 model Review {
-  user       User     @relation("ReviewUser", fields: [userId], references: [id])
+  user       User     @relation("ReviewUser", fields: [userId], references: [id], onDelete: Cascade)
   userId     String   @map("user_id")
-  recipe     Recipe   @relation("RecipeReview", fields: [recipeId], references: [id])
+  recipe     Recipe   @relation("RecipeReview", fields: [recipeId], references: [id], onDelete: Cascade)
   recipeId   Int      @map("recipe_id")
   language   Language @relation("ReviewLanguage", fields: [languageId], references: [id])
   languageId Int      @map("language_id")
@@ -448,7 +787,6 @@ model Review {
   modifiedAt  DateTime? @map("modified_at")
 
   @@id([userId, recipeId])
-  @@index([userId])
   @@index([recipeId])
   @@index([languageId])
   @@map("reviews")
@@ -463,7 +801,6 @@ model Favorite {
   createdAt DateTime @default(now()) @map("created_at")
 
   @@id([userId, recipeId])
-  @@index([userId])
   @@index([recipeId])
   @@map("favorites")
 }
@@ -477,6 +814,16 @@ model Household {
   ustensils         HouseholdUstensil[]   @relation("HouseholdUstensilHousehold")
   ingredients       HouseholdIngredient[] @relation("HouseholdIngredientHousehold")
   shoppingListItems ShoppingListItem[]    @relation("ShoppingListItemHousehold")
+  invitations       HouseholdInvitation[] @relation("HouseholdInvitationHousehold")
+  // Set on the plan of someone without a household: a household of one, that
+  // only the meal plan shows.
+  personalFor       User?                 @relation("PersonalHousehold", fields: [personalForId], references: [id], onDelete: Cascade)
+  personalForId     String?               @unique @map("personal_for_id")
+
+  typicalMeals   TypicalMeal[]   @relation("TypicalMealHousehold")
+  mealHeadcounts MealHeadcount[] @relation("MealHeadcountHousehold")
+  plannedMeals   PlannedMeal[]   @relation("PlannedMealHousehold")
+  defaultFor     User[]          @relation("UserDefaultHousehold")
 
   @@map("households")
 }
@@ -488,11 +835,30 @@ model HouseholdMember {
   userId      String        @map("user_id")
   role        HouseholdRole @default(MEMBER)
   joinedAt    DateTime      @default(now()) @map("joined_at")
+  // Whether the others see which planned recipes go against this member's diets
+  // and allergies. Off for someone who was added without being asked.
+  sharesDiet  Boolean       @default(false) @map("shares_diet")
 
   @@id([householdId, userId])
-  @@index([householdId])
   @@index([userId])
   @@map("households_members")
+}
+
+// A pending invitation. It is deleted once accepted or declined.
+model HouseholdInvitation {
+  id          Int       @id @default(autoincrement())
+  household   Household @relation("HouseholdInvitationHousehold", fields: [householdId], references: [id], onDelete: Cascade)
+  householdId String    @map("household_id")
+  user        User      @relation("HouseholdInvitationUser", fields: [userId], references: [id], onDelete: Cascade)
+  userId      String    @map("user_id")
+  invitedBy   User      @relation("HouseholdInvitationInvitedBy", fields: [invitedById], references: [id], onDelete: Cascade)
+  invitedById String    @map("invited_by_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@unique([householdId, userId])
+  @@index([userId])
+  @@index([invitedById])
+  @@map("households_invitations")
 }
 
 model HouseholdUstensil {
@@ -502,7 +868,6 @@ model HouseholdUstensil {
   ustensilId  Int       @map("ustensil_id")
 
   @@id([householdId, ustensilId])
-  @@index([householdId])
   @@index([ustensilId])
   @@map("households_ustensils")
 }
@@ -517,7 +882,6 @@ model HouseholdIngredient {
   quantity     Float
 
   @@id([householdId, ingredientId])
-  @@index([householdId])
   @@index([ingredientId])
   @@index([unitId])
   @@map("households_ingredients")
@@ -528,7 +892,8 @@ model ShoppingListItem {
   household   Household @relation("ShoppingListItemHousehold", fields: [householdId], references: [id], onDelete: Cascade)
   householdId String    @map("household_id")
 
-  // Either linked to a real ingredient, or a free-text item (e.g. "toothpaste")
+  // Either linked to a real ingredient, or a free-text item (e.g. "toothpaste").
+  // The database checks that at least one of the two is set.
   ingredient   Ingredient? @relation("ShoppingListItemIngredient", fields: [ingredientId], references: [id])
   ingredientId Int?        @map("ingredient_id")
   customLabel  String?     @map("custom_label")
@@ -539,8 +904,12 @@ model ShoppingListItem {
 
   isChecked Boolean @default(false) @map("is_checked")
 
-  addedBy   User   @relation("ShoppingListItemAddedBy", fields: [addedById], references: [id])
-  addedById String @map("added_by_id")
+  // Set on items worked out from the meal plan: the dates they are for.
+  plannedFrom DateTime? @map("planned_from") @db.Date
+  plannedTo   DateTime? @map("planned_to") @db.Date
+
+  addedBy   User?   @relation("ShoppingListItemAddedBy", fields: [addedById], references: [id], onDelete: SetNull)
+  addedById String? @map("added_by_id")
 
   createdAt DateTime @default(now()) @map("created_at")
 

@@ -8,7 +8,7 @@ export const upsertSchema = {
   }),
   body: z.object({
     note: z.number().gte(0).lte(5),
-    description: z.string().min(1),
+    description: z.string().trim().min(1).max(5000),
   }),
 };
 
@@ -31,6 +31,13 @@ export type GetManyInput = z.infer<typeof getManySchema.query>;
 export const deleteSchema = {
   params: z.object({
     slug: z.string().regex(slugRegex, slugMessage),
+  }),
+};
+
+export const moderateSchema = {
+  params: z.object({
+    slug: z.string().regex(slugRegex, slugMessage),
+    userId: z.string(),
   }),
 };
 

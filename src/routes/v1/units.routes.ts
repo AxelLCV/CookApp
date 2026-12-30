@@ -3,6 +3,7 @@ import { authorize, validateRequest } from "../../middlewares/index.js";
 import {
   createSchema,
   getManySchema,
+  getSchema,
   updateSchema,
   deleteSchema,
   addConversionSchema,
@@ -17,6 +18,7 @@ const router = Router();
 router.post("/",authorize({allowedRoles: ["ADMIN"]}),validateRequest(createSchema),unitsController.create);
 router.get("/",validateRequest(getManySchema),unitsController.getMany);
 router.get("/convert",validateRequest(convertQuerySchema),unitsController.convert);
+router.get("/:id",validateRequest(getSchema),unitsController.get);
 router.patch("/:id",authorize({allowedRoles: ["ADMIN"]}),validateRequest(updateSchema),unitsController.update);
 router.delete("/:id",authorize({allowedRoles: ["ADMIN"]}),validateRequest(deleteSchema),unitsController.delete);
 router.post("/:id/conversions",authorize({allowedRoles: ["ADMIN"]}),validateRequest(addConversionSchema),unitsController.addConversion);

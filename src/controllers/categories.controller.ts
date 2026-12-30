@@ -11,7 +11,8 @@ const categoriesService = new CategoriesService(
     Prisma.CategoryUpdateInput | Prisma.CategoryUncheckedUpdateInput,
     Prisma.CategoryWhereUniqueInput,
     Prisma.CategoryFindManyArgs
-  >(prisma.category)
+  >(prisma.category),
+  prisma
 );
 
 export const categoriesController = createCrudController(categoriesService);
