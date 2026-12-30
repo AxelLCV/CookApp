@@ -4,23 +4,23 @@ import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
 import { recipeBody, startTestApp } from "./helpers.js";
 
-// Stands in for Claude: it keeps what it was asked, and answers what the test says.
+// Stands in for the AI service: it keeps what it was asked, and answers what the test says.
 let asked: any;
 let answer: (message: string) => { meals: { meal: number; recipe: number | null }[] };
-let stopReason = "end_turn";
+let finishReason = "stop";
+let status = 200;
 const ai = http.createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
   asked = JSON.parse(body);
-  const text = JSON.stringify(answer(asked.messages[0].content));
-  res.setHeader("Content-Type", "application/json").end(JSON.stringify({
-    id: "msg_1", type: "message", role: "assistant", model: asked.model, stop_reason: stopReason, stop_sequence: null,
-    content: [{ type: "text", text }], usage: { input_tokens: 1, output_tokens: 1 },
+  const text = JSON.stringify(answer(asked.messages[1].content));
+  res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify({
+    choices: [{ index: 0, finish_reason: finishReason, message: { role: "assistant", content: text } }],
   }));
 });
 await new Promise<void>((resolve) => ai.listen(0, "127.0.0.1", resolve));
 after(() => ai.close());
-process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${(ai.address() as AddressInfo).port}`;
+process.env.AI_API_URL = `http://127.0.0.1:${(ai.address() as AddressInfo).port}`;
 
 const { french, createUser } = await startTestApp();
 const admin = await createUser("admin", french.id, ["ADMIN"]);
@@ -56,14 +56,14 @@ await publish("brouillon", { ...made(carrot), isPublished: false }, bob);
 const [lunch, dinner] = (await ok(alice.call("get", "/meal-types"))).map((type: any) => type.id);
 const newHome = async (name: string) => (await ok(alice.call("post", "/households", { name }), 201)).id as string;
 const suggest = (home: string, body: object, user = alice, status = 200) => ok(user.call("post", `/households/${home}/meals/suggestions`, body), status);
-const listed = () => [...asked.messages[0].content.matchAll(/^(\d+)\. .* \[/gm)].map((match: any) => Number(match[1]));
+const listed = () => [...asked.messages[1].content.matchAll(/^(\d+)\. .* \[/gm)].map((match: any) => Number(match[1]));
 
 test("without a key, the app is told so", async () => {
-  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.AI_API_KEY;
   const home = await newHome("Sans clé");
   const body = await suggest(home, { dates: ["2027-01-04"] }, alice, 503);
   assert.equal(body.error.code, "AI_NOT_CONFIGURED");
-  process.env.ANTHROPIC_API_KEY = "test-key";
+  process.env.AI_API_KEY = "test-key";
 });
 
 test("suggests recipes for the empty meals of any days, without saving them", async () => {
@@ -84,9 +84,9 @@ test("suggests recipes for the empty meals of any days, without saving them", as
     ["2027-01-04", dinner, "soupe", "USES_STOCK", null],
     ["2027-01-06", lunch, "soupe", "ALREADY_COOKED", "2027-01-04"],
   ]);
-  assert.match(asked.messages[0].content, /Du fromage/);
-  assert.match(asked.messages[0].content, /Batch cooking/);
-  assert.match(asked.messages[0].content, /1 at home, 1 to take away/);
+  assert.match(asked.messages[1].content, /Du fromage/);
+  assert.match(asked.messages[1].content, /Batch cooking/);
+  assert.match(asked.messages[1].content, /1 at home, 1 to take away/);
   const plan = await ok(alice.call("get", `/households/${home}/meals?from=2027-01-04&to=2027-01-06`));
   assert.equal(plan.days.flatMap((day: any) => day.meals.flatMap((meal: any) => meal.dishes)).length, 1);
 });
@@ -120,8 +120,8 @@ test("adjusts earlier suggestions", async () => {
     current: [{ date: "2027-01-04", mealTypeId: lunch, recipeSlug: "soupe" }, { date: "2027-01-04", mealTypeId: dinner, recipeSlug: "poulet-roti" }],
     change: "Moins de soupe",
   });
-  assert.match(asked.messages[0].content, new RegExp(`1: ${soup}\n2: ${roast}`));
-  assert.match(asked.messages[0].content, /Moins de soupe/);
+  assert.match(asked.messages[1].content, new RegExp(`1: ${soup}\n2: ${roast}`));
+  assert.match(asked.messages[1].content, /Moins de soupe/);
   assert.equal(meals[0].reason, "IN_SEASON");
 });
 
@@ -130,7 +130,24 @@ test("refuses strangers and unusable answers", async () => {
   await suggest(home, { dates: ["2027-01-04"] }, bob, 403);
   await suggest(home, { dates: ["2027-01-04", "2027-06-04"] }, alice, 422);
   await suggest(home, { dates: [] }, alice, 422);
-  stopReason = "max_tokens";
+  finishReason = "length";
   assert.equal((await suggest(home, { dates: ["2027-01-04"] }, alice, 502)).error.code, "AI_FAILED");
-  stopReason = "end_turn";
+  finishReason = "stop";
+  status = 429;
+  const busy = await alice.call("post", `/households/${home}/meals/suggestions`, { dates: ["2027-01-04"] });
+  assert.equal(busy.body.error.code, "AI_BUSY");
+  status = 200;
+});
+
+test("asks in the shape strict answers need", () => {
+  const { schema, strict } = asked.response_format.json_schema;
+  assert.equal(strict, true);
+  assert.deepEqual(schema.required, ["meals"]);
+  assert.equal(schema.additionalProperties, false);
+  assert.deepEqual(schema.properties.meals.items, {
+    type: "object",
+    properties: { meal: { type: "integer" }, recipe: { anyOf: [{ type: "integer" }, { type: "null" }] } },
+    required: ["meal", "recipe"],
+    additionalProperties: false,
+  });
 });

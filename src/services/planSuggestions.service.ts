@@ -9,9 +9,9 @@ import type { askAi } from "./ai.service.js";
 import type { PlannerService } from "./planner.service.js";
 import type { RecipeFactsService } from "./recipeFacts.service.js";
 
-// How many recipes the AI chooses from: enough for variety, few enough to stay
-// quick and cheap.
-const MAX_CANDIDATES = 200;
+// How many recipes the AI chooses from: enough for variety, few enough to fit in
+// what a free AI service accepts in one minute.
+const MAX_CANDIDATES = 60;
 
 const recipeSelect = {
   id: true, slug: true, images: true, part: true, difficulty: true, price: true, isPortable: true,
