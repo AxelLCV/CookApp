@@ -6,6 +6,7 @@ export interface IRecipeRepository {
   findSummary(slug: string): Promise<Recipe | null>;
   findSubRecipeIds(recipeIds: number[]): Promise<number[]>;
   findIdsByName(search: string): Promise<number[]>;
+  findMakeableIn(householdId: string, userId: string): Promise<Prisma.RecipeWhereInput>;
   findIdsByMaxTime(minutes: number): Promise<number[]>;
   findRatings(recipeIds: number[]): Promise<Map<number, { average: number; count: number }>>;
   findMissingLinks(links: RecipeLinks): Promise<Partial<RecipeLinks>>;

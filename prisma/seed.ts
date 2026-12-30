@@ -93,6 +93,28 @@ const BEVERAGE_CATEGORIES: (Names & { code: string })[] = [
   { code: "water", fr: "Eau", en: "Water", aliases: ["Eaux"] },
 ];
 
+const USTENSILS: Names[] = [
+  { fr: "Four", en: "Oven" },
+  { fr: "Micro-ondes", en: "Microwave", aliases: ["Four à micro-ondes"] },
+  { fr: "Mixeur plongeant", en: "Hand blender" },
+  { fr: "Blender", en: "Blender" },
+  { fr: "Robot de cuisine", en: "Food processor", aliases: ["Robot"] },
+  { fr: "Batteur électrique", en: "Electric whisk", aliases: ["Batteur"] },
+  { fr: "Mijoteuse", en: "Slow cooker" },
+  { fr: "Autocuiseur", en: "Pressure cooker", aliases: ["Cocotte-minute"] },
+  { fr: "Friteuse à air", en: "Air fryer", aliases: ["Airfryer"] },
+  { fr: "Casserole", en: "Saucepan" },
+  { fr: "Grande marmite", en: "Large pot", aliases: ["Marmite", "Faitout"] },
+  { fr: "Cocotte", en: "Casserole dish" },
+  { fr: "Poêle", en: "Frying pan" },
+  { fr: "Wok", en: "Wok" },
+  { fr: "Plat à gratin", en: "Gratin dish" },
+  { fr: "Plaque de cuisson", en: "Baking tray", aliases: ["Plaque à pâtisserie"] },
+  { fr: "Moule à gâteau", en: "Cake tin" },
+  { fr: "Moule à tarte", en: "Tart tin" },
+  { fr: "Balance de cuisine", en: "Kitchen scales", aliases: ["Balance"] },
+];
+
 // density in g/ml, averageWeight in grams for one piece; both approximate.
 const INGREDIENTS: (Names & { department: keyof typeof DEPARTMENTS; density?: number; averageWeight?: number })[] = [
   { department: "produce", fr: "Oignon", en: "Onion", averageWeight: 120 },
@@ -190,6 +212,13 @@ export async function seed(prisma: PrismaClient) {
       // The wine category exists from the start, but without a name on a new database.
       const translations = existing.translations.length === 0 ? texts(names) : undefined;
       await prisma.beverageCategory.update({ where: { id: existing.id }, data: { code, translations } });
+    }
+  }
+
+  const existingUstensils = await prisma.ustensil.findMany({ include: { translations: true } });
+  for (const names of USTENSILS) {
+    if (!findExisting(existingUstensils, names)) {
+      await prisma.ustensil.create({ data: { translations: texts(names) } });
     }
   }
 

@@ -59,3 +59,12 @@ export const passwordLimiter = rateLimit({
   skipSuccessfulRequests: true,
   keyGenerator: (req) => req.user!.id,
 });
+
+// Each AI request costs money.
+export const aiLimiter = rateLimit({
+  ...common,
+  windowMs: 60 * MINUTE,
+  limit: 30,
+  skipFailedRequests: true,
+  keyGenerator: (req) => req.user!.id,
+});

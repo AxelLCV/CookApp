@@ -51,6 +51,11 @@ export const ErrorCodes = {
   MEAL_PLAN_NOT_EMPTY:     { code: "MEAL_PLAN_NOT_EMPTY",     status: 409 },
   ALREADY_COOKED:          { code: "ALREADY_COOKED",          status: 409 },
 
+  // AI
+  AI_NOT_CONFIGURED:       { code: "AI_NOT_CONFIGURED",       status: 503 },
+  AI_BUSY:                 { code: "AI_BUSY",                 status: 503 },
+  AI_FAILED:               { code: "AI_FAILED",               status: 502 },
+
   // Générique
   VALIDATION_ERROR:        { code: "VALIDATION_ERROR",        status: 422 },
   RESOURCE_NOT_FOUND:      { code: "RESOURCE_NOT_FOUND",      status: 404 },

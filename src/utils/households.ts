@@ -9,6 +9,14 @@ export async function assertHouseholdMember(prisma: PrismaClient, householdId: s
   }
 }
 
+// Recipes whose utensils are all in this household's kitchen. As long as nobody
+// has said what is in it, every recipe counts as possible.
+export async function makeableInHousehold(prisma: PrismaClient, householdId: string): Promise<Prisma.RecipeWhereInput> {
+  const owned = await prisma.householdUstensil.findMany({ where: { householdId }, select: { ustensilId: true } });
+  if (owned.length === 0) return {};
+  return { ustensils: { every: { ustensilId: { in: owned.map((item) => item.ustensilId) } } } };
+}
+
 // Makes changes that depend on what is already there wait for each other, when
 // two members press the same button at the same time.
 export async function lockHousehold(tx: Prisma.TransactionClient, householdId: string): Promise<void> {

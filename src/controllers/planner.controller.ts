@@ -1,13 +1,17 @@
 import { Request, Response } from "express";
 import { prisma } from "../config/prisma.js";
 import { RecipeFactsRepository } from "../repositories/recipeFacts.repository.js";
+import { askAi } from "../services/ai.service.js";
 import { PlannerService } from "../services/planner.service.js";
+import { PlanSuggestionsService } from "../services/planSuggestions.service.js";
 import { PlanSuppliesService } from "../services/planSupplies.service.js";
 import { RecipeFactsService } from "../services/recipeFacts.service.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
 const factsRepository = new RecipeFactsRepository(prisma);
-const planner = new PlannerService(prisma, new RecipeFactsService(factsRepository));
+const facts = new RecipeFactsService(factsRepository);
+const planner = new PlannerService(prisma, facts);
+const suggestions = new PlanSuggestionsService(prisma, planner, facts, askAi);
 const supplies = new PlanSuppliesService(prisma, factsRepository);
 
 export const plannerController = {
@@ -49,6 +53,10 @@ export const plannerController = {
     const { id, plannedMealId } = req.validated!.params;
     await planner.deleteDish(id, plannedMealId, req.user!.id);
     return res.status(204).send();
+  }),
+
+  suggest: asyncHandler(async (req: Request, res: Response) => {
+    return res.status(200).json(await suggestions.suggest(req.validated!.params.id, req.validated!.body, req.user!));
   }),
 
   copy: asyncHandler(async (req: Request, res: Response) => {

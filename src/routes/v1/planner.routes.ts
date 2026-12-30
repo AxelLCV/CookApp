@@ -1,9 +1,10 @@
 import { Router } from "express";
 import { plannerController } from "../../controllers/planner.controller.js";
 import { validateRequest } from "../../middlewares/index.js";
+import { aiLimiter } from "../../middlewares/rateLimit.middleware.js";
 import {
   addDishSchema, cookSchema, copySchema, headcountSchema, householdSchema, mealSchema, plannedMealSchema,
-  rangeBodySchema, rangeQuerySchema, sharingSchema, typicalWeekSchema, updateDishSchema,
+  rangeBodySchema, rangeQuerySchema, sharingSchema, suggestSchema, typicalWeekSchema, updateDishSchema,
 } from "../../validators/planner.schema.js";
 
 // Mounted on /households, next to the routes of households.routes.ts.
@@ -20,6 +21,8 @@ router.post("/:id/planned-meals", validateRequest(addDishSchema), plannerControl
 router.post("/:id/planned-meals/copy", validateRequest(copySchema), plannerController.copy);
 router.patch("/:id/planned-meals/:plannedMealId", validateRequest(updateDishSchema), plannerController.updateDish);
 router.delete("/:id/planned-meals/:plannedMealId", validateRequest(plannedMealSchema), plannerController.deleteDish);
+router.post("/:id/meals/suggestions", aiLimiter, validateRequest(suggestSchema), plannerController.suggest);
+
 router.get("/:id/planned-meals/:plannedMealId/stock-use", validateRequest(plannedMealSchema), plannerController.suggestStockUse);
 router.post("/:id/planned-meals/:plannedMealId/cooked", validateRequest(cookSchema), plannerController.cook);
 router.delete("/:id/planned-meals/:plannedMealId/cooked", validateRequest(plannedMealSchema), plannerController.uncook);

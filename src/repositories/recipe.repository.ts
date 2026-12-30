@@ -1,4 +1,5 @@
 import { PrismaClient, Prisma, Recipe } from "../generated/prisma/client.js";
+import { makeableInHousehold } from "../utils/households.js";
 import { escapeLike, normalizeText } from "../utils/text.js";
 import { IRecipeRepository } from "../interfaces/recipe.repository.interface.js";
 
@@ -105,6 +106,12 @@ export class RecipeRepository implements IRecipeRepository {
       SELECT id FROM recipes
       WHERE COALESCE(preparation_time, 0) + COALESCE(cooking_time, 0) + COALESCE(rest_time, 0) <= ${minutes}`;
     return rows.map((row) => row.id);
+  }
+
+  // Other people's kitchens match nothing.
+  async findMakeableIn(householdId: string, userId: string): Promise<Prisma.RecipeWhereInput> {
+    const member = await this.prisma.householdMember.findUnique({ where: { householdId_userId: { householdId, userId } } });
+    return member ? makeableInHousehold(this.prisma, householdId) : { id: { in: [] } };
   }
 
   // Average review and number of reviews for each recipe that has any.

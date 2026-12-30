@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { bodyId, urlId } from "./common.schema.js";
+import { bodyId, uniqueList, urlId } from "./common.schema.js";
 import { getSchema as getRecipeSchema } from "./recipes.schema.js";
 import { addCookedSchema } from "./me.schema.js";
 import { daysBetween, parseDay } from "../utils/dates.js";
@@ -86,6 +86,34 @@ export const cookSchema = {
 
 export const sharingSchema = { params: householdParams, body: z.object({ sharesDiet: z.boolean() }) };
 
+const WISHES = ["QUICK", "BATCH_COOKING", "LOW_BUDGET", "LESS_MEAT", "FAVORITES", "NEW_RECIPES"] as const;
+const wishSchema = z.string().trim().max(1000).optional();
+
+export const suggestSchema = {
+  params: householdParams,
+  body: z.object({
+    // Any days, not necessarily in a row.
+    dates: z
+      .array(daySchema)
+      .min(1)
+      .max(31)
+      .refine((dates) => {
+        const times = dates.map((date) => date.getTime());
+        return daysBetween(new Date(Math.min(...times)), new Date(Math.max(...times))) < MAX_DAYS;
+      }, `The dates must be within ${MAX_DAYS} days`),
+    prompt: wishSchema,
+    wishes: uniqueList(z.enum(WISHES), WISHES.length).default([]),
+    useStock: z.boolean().default(true),
+    // To adjust earlier suggestions: what they are now, and what to change.
+    current: z
+      .array(z.object({ date: daySchema, mealTypeId: bodyId, recipeSlug: getRecipeSchema.params.shape.slug.nullable() }))
+      .max(200)
+      .default([]),
+    change: wishSchema,
+  }),
+};
+
+export type SuggestInput = z.infer<typeof suggestSchema.body>;
 export type Range = z.infer<typeof rangeSchema>;
 export type TypicalWeekInput = z.infer<typeof typicalWeekSchema.body>;
 export type MealParams = z.infer<typeof mealSchema.params>;

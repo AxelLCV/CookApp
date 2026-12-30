@@ -107,6 +107,8 @@ export const getManySchema = {
     // Only recipes whose ingredients are all in this household's kitchen
     // (whatever the quantities).
     availableInHousehold: z.string().optional(),
+    // Only recipes whose utensils are all in this household's kitchen.
+    makeableInHousehold: z.string().optional(),
     // Recipes known to respect all of these; a doubt excludes the recipe.
     diets: listOf(Diet).optional(),
     withoutAllergens: listOf(Allergen).optional(),

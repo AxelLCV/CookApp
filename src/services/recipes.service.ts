@@ -473,6 +473,9 @@ export class RecipesService {
       const household = { id: query.availableInHousehold, members: { some: { userId: viewer.id } } };
       conditions.push({ ingredients: { some: {}, every: { ingredient: { households: { some: { household } } } } } });
     }
+    if (query.makeableInHousehold) {
+      conditions.push(await this.repo.findMakeableIn(query.makeableInHousehold, viewer.id));
+    }
     if (query.isPortable !== undefined) conditions.push(query.isPortable ? { isPortable: true } : { OR: [{ isPortable: false }, { isPortable: null }] });
     if (query.cookedByMe) conditions.push({ cooked: { some: { userId: viewer.id } } });
     if (query.collectionId) conditions.push({ collections: { some: { collectionId: query.collectionId, collection: { userId: viewer.id } } } });
