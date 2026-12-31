@@ -13,12 +13,14 @@ type IngredientRepo = IGenericRepository<
 >;
 
 // The columns that are saved as they were sent. A price is replaced as a whole.
-const details = ({ name, price, priceQuantity, priceUnitId, ...columns }: UpdateInput) => ({
+const details = ({ name, unitIds, price, priceQuantity, priceUnitId, ...columns }: UpdateInput) => ({
   ...columns,
   ...(price === undefined ? {}
     : price === null ? { price: null, priceQuantity: null, priceUnitId: null }
     : { price, priceQuantity: priceQuantity ?? 1, priceUnitId }),
 });
+
+const toUnits = (unitIds: number[]) => unitIds.map((unitId, index) => ({ unitId, isDefault: index === 0 }));
 
 export class IngredientsService {
   // `prisma` is used directly for operations the generic CRUD repo doesn't
@@ -31,6 +33,7 @@ export class IngredientsService {
     const result = await this.repo.create({
       ...details(data),
       departmentId: data.departmentId,
+      units: data.unitIds ? { create: toUnits(data.unitIds) } : undefined,
       translations: {
         create: {
           name: data.name,
@@ -49,6 +52,7 @@ export class IngredientsService {
       { id },
       {
         ...details(data),
+        units: data.unitIds ? { deleteMany: {}, create: toUnits(data.unitIds) } : undefined,
         translations: data.name !== undefined ? {
           upsert: {
             where: { ingredientId_languageId: { ingredientId: id, languageId } },

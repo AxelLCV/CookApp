@@ -137,6 +137,24 @@ test("units and ingredients can be deleted despite conversions and allowed units
   await ok(admin.call("delete", `/units/${b}`), 204);
 });
 
+test("the units to offer for an ingredient come with it, the first one by default", async () => {
+  const a = await add("units", { name: "offered a", type: "WEIGHT" });
+  const b = await add("units", { name: "offered b", type: "WEIGHT" });
+  const unitsOf = async (id: number) =>
+    (await ok(user.call("get", `/ingredients/${id}`), 200)).units.map((unit: any) => [unit.unitId, unit.isDefault]).sort();
+  const id = await add("ingredients", { name: "Avec unités", departmentId, unitIds: [b, a] });
+  assert.deepEqual(await unitsOf(id), [[a, false], [b, true]].sort());
+
+  // Left out, they stay. Sent, they replace the whole list.
+  await ok(admin.call("patch", `/ingredients/${id}`, { density: 1 }), 200);
+  assert.equal((await unitsOf(id)).length, 2);
+  await ok(admin.call("patch", `/ingredients/${id}`, { unitIds: [a] }), 200);
+  assert.deepEqual(await unitsOf(id), [[a, true]]);
+  await ok(admin.call("patch", `/ingredients/${id}`, { unitIds: [] }), 200);
+  assert.deepEqual(await unitsOf(id), []);
+  await ok(admin.call("post", "/ingredients", { name: "Unité inconnue", departmentId, unitIds: [999999] }), 404);
+});
+
 test("deleting an ingredient keeps its name on shopping lists", async () => {
   const ingredientId = await add("ingredients", { name: "Sel fin", departmentId });
   const { id } = await ok(user.call("post", "/households", { name: "Maison" }), 201);

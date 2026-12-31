@@ -37,6 +37,9 @@ const fields = z.object({
   priceQuantity: z.number().positive().optional(),
   priceUnitId: bodyId.optional(),
   seasonMonths: uniqueList(z.number().int().min(1).max(12), 12).optional(),
+  // The units offered first for this ingredient: the first one is the default.
+  // Replaces the whole list.
+  unitIds: uniqueList(bodyId, 50).optional(),
 });
 
 type PriceFields = Pick<z.infer<typeof fields>, "price" | "priceQuantity" | "priceUnitId">;
