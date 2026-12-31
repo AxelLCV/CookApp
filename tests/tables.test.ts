@@ -238,7 +238,7 @@ test("the starter data can be added twice, and reuses what exists", async () => 
     await prisma.language.count(), await prisma.unit.count(), await prisma.conversionUnit.count(),
     await prisma.department.count(), await prisma.ingredient.count(), await prisma.ustensil.count(),
     await prisma.tag.count(), await prisma.category.count(), await prisma.beverage.count(), await prisma.beverageCategory.count(),
-    await prisma.country.count(), await prisma.region.count(),
+    await prisma.country.count(), await prisma.region.count(), await prisma.recipe.count(), await prisma.recipeStep.count(),
   ];
   await seed(prisma);
   const first = await counts();
@@ -254,29 +254,47 @@ test("the starter data can be added twice, and reuses what exists", async () => 
 test("the starter data completes an existing ingredient without changing what was filled in", async () => {
   const { seed } = await import("../prisma/seed.js");
   const deleteByName = async (name: string) => prisma.ingredient.deleteMany({ where: { translations: { some: { name } } } });
-  await deleteByName("Poireau");
+  await deleteByName("Topinambour");
   await deleteByName("Noisette");
-  const leek = await add("ingredients", { name: "poireaux", departmentId, density: 0.7, seasonMonths: [1], calories: 12 });
+  const artichoke = await add("ingredients", { name: "topinambours", departmentId, density: 0.7, seasonMonths: [1], calories: 12 });
   const hazelnut = await add("ingredients", { name: "Noisettes", departmentId, allergensChecked: true });
   await seed(prisma);
 
-  const { translations, ...found } = await prisma.ingredient.findUniqueOrThrow({ where: { id: leek }, include: { translations: true, units: true } });
-  assert.deepEqual(translations.map(({ name }) => name), ["poireaux"]);
+  const { translations, ...found } = await prisma.ingredient.findUniqueOrThrow({ where: { id: artichoke }, include: { translations: true, units: true } });
+  assert.deepEqual(translations.map(({ name }) => name), ["topinambours"]);
   assert.deepEqual([found.departmentId, found.density, found.seasonMonths, found.calories, found.protein], [departmentId, 0.7, [1], 12, null]);
-  assert.deepEqual([found.averageWeight, found.origin, found.containsAlcohol, found.allergensChecked, found.units.length], [200, "PLANT", false, true, 2]);
-  assert.equal(await prisma.ingredientTranslation.count({ where: { name: "Poireau" } }), 0);
+  assert.deepEqual([found.averageWeight, found.origin, found.containsAlcohol, found.allergensChecked, found.units.length], [60, "PLANT", false, true, 2]);
+  assert.equal(await prisma.ingredientTranslation.count({ where: { name: "Topinambour" } }), 0);
   // Someone has checked its allergens: their answer stays.
   assert.deepEqual((await prisma.ingredient.findUniqueOrThrow({ where: { id: hazelnut } })).allergens, []);
 });
 
-test("starter ingredients: only fresh ones have their allergens checked", async () => {
+test("starter ingredients: every question is answered", async () => {
   await import("../prisma/seed.js");
-  const get = async (name: string) => prisma.ingredient.findFirstOrThrow({ where: { translations: { some: { name } } }, include: { units: { include: { unit: true } } } });
-  assert.equal((await get("Aubergine")).allergensChecked, true);
+  const get = async (name: string) => prisma.ingredient.findFirstOrThrow({ where: { translations: { some: { name } } }, include: { priceUnit: true, units: { include: { unit: true } } } });
+  const { INGREDIENTS } = await import("../src/starter/ingredients.js");
+  const starters = { translations: { some: { name: { in: INGREDIENTS.map(({ fr }) => fr) } } } };
+  assert.equal(await prisma.ingredient.count({ where: { AND: [starters, { OR: [{ allergensChecked: false }, { origin: null }, { containsAlcohol: null }, { origin: "MEAT", containsPork: null }, { price: null }] }] } }), 0);
   const soy = await get("Sauce soja");
-  assert.deepEqual([soy.allergens, soy.allergensChecked, soy.containsAlcohol], [["GLUTEN", "SOYBEANS"], false, null]);
+  assert.deepEqual([soy.allergens, soy.allergensChecked, soy.containsAlcohol, soy.priceUnit?.code], [["GLUTEN", "SOYBEANS"], true, true, "l"]);
   assert.equal((await get("Côte de porc")).containsPork, true);
   assert.equal((await get("Ail")).units.find(({ isDefault }) => isDefault)?.unit.code, "clove");
+});
+
+test("starter recipes: complete, in both languages, with a known price and nutrition", async () => {
+  const { RECIPES } = await import("../src/starter/recipes.js");
+  const { toSlug } = await import("../src/starter/seed.js");
+  for (const { en, ingredients, steps, minutes } of RECIPES) {
+    const { result } = await ok(user.call("get", `/recipes/${toSlug(en)}`), 200).then((body) => (body.result ? body : { result: body }));
+    assert.deepEqual([result.nutrition?.isComplete, result.estimatedCost?.isComplete, result.dietary.isComplete], [true, true, true], en);
+    const { calories } = result.nutrition, { perPortion } = result.estimatedCost;
+    assert.ok(calories > 80 && calories < 1200 && perPortion > 0.2 && perPortion < 10, `${en}: ${calories} kcal, ${perPortion} euros`);
+    assert.deepEqual([result.translations.length, result.steps.length], [2, steps.length], en);
+    // Each step uses lines that exist, and no line is forgotten.
+    const used = new Set(steps.flatMap(([, , uses]) => uses));
+    assert.deepEqual([...used].sort((a, b) => a - b), ingredients.map((_, place) => place), en);
+    assert.ok(minutes.every((time) => time === undefined || time >= 0), en);
+  }
 });
 
 test("the server adds the starter data a single time", async () => {
@@ -290,16 +308,16 @@ test("the server adds the starter data a single time", async () => {
 
 test("a search puts the closest names first", async () => {
   const names = (await ok(user.call("get", `/ingredients?search=eau&limit=8`), 200)).map(nameOf);
-  assert.deepEqual(names.slice(0, 2), ["Eau", "Eau de fleur d'oranger"]);
+  assert.deepEqual(names.slice(0, 2), ["Eau", "Eau de coco"]);
   assert.ok(names.includes("Agneau haché"));
 });
 
 test("starter lists: no name is used twice, and the values make sense", async () => {
   const { INGREDIENTS } = await import("../src/starter/ingredients.js");
-  const { BEVERAGES, TAGS, UNITS, USTENSILS } = await import("../src/starter/lists.js");
+  const { BEVERAGES, COUNTRIES, TAGS, UNITS, USTENSILS } = await import("../src/starter/lists.js");
   const { toKey } = await import("../src/starter/seed.js");
   const tags = TAGS.flatMap((family) => family.tags), drinks = BEVERAGES.flatMap((category) => category.drinks);
-  for (const list of [INGREDIENTS, USTENSILS, tags, drinks, [...UNITS]]) {
+  for (const list of [INGREDIENTS, USTENSILS, tags, drinks, [...UNITS], Object.values(COUNTRIES)]) {
     for (const language of ["fr", "en"] as const) {
       const keys = list.map((item) => toKey(item[language]));
       assert.deepEqual(keys.filter((key, index) => keys.indexOf(key) !== index), []);
