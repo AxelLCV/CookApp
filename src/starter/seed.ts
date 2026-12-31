@@ -2,7 +2,6 @@ import { Prisma } from "../generated/prisma/client.js";
 import { findFactor } from "../utils/conversions.js";
 import { normalizeText } from "../utils/text.js";
 import { INGREDIENTS, priceUnitOf } from "./ingredients.js";
-import { RECIPES } from "./recipes.js";
 import { BEVERAGES, CONVERSIONS, COUNTRIES, DEPARTMENTS, MEAL_TYPES, TAGS, UNITS, USTENSILS, type Names } from "./lists.js";
 
 // Adds the starter data. It only adds what is missing, so it can be run again,
@@ -167,64 +166,4 @@ export async function seed(prisma: Prisma.TransactionClient) {
     }
     if (Object.keys(data).length > 0) await prisma.ingredient.update({ where: { id: existing.id }, data });
   }
-
-  await addRecipes();
-
-  // Not made by anyone in the app, so only an admin can edit or delete them.
-  async function addRecipes() {
-    const known = new Set((await prisma.recipe.findMany({ select: { slug: true } })).map(({ slug }) => slug));
-    const missing = RECIPES.filter((recipe) => !known.has(toSlug(recipe.en)));
-    if (missing.length === 0) return;
-
-    // Read again, to include what has just been added.
-    const translations = true;
-    const [ingredients, tags, ustensils, beverages] = [
-      await prisma.ingredient.findMany({ select: { id: true, translations } }), await prisma.tag.findMany({ select: { id: true, translations } }),
-      await prisma.ustensil.findMany({ select: { id: true, translations } }), await prisma.beverage.findMany({ select: { id: true, translations } }),
-    ];
-    const finder = (items: (Item & { id: number })[], starters: Names[]) => (name: string) => {
-      const starter = starters.find((item) => item.fr === name);
-      const id = starter && findExisting(items, starter)?.id;
-      if (!id) throw new Error(`No starter item is called "${name}"`);
-      return id;
-    };
-    const ingredientId = finder(ingredients, INGREDIENTS);
-    const tagId = finder(tags, TAGS.flatMap((family) => family.tags));
-    const ustensilId = finder(ustensils, USTENSILS);
-    const beverageId = finder(beverages, BEVERAGES.flatMap((category) => category.drinks));
-    const unique = (ids: number[]) => [...new Set(ids)];
-
-    for (const recipe of missing) {
-      const [preparationTime, cookingTime, restTime = 0] = recipe.minutes;
-      const { id: recipeId, ingredients: lines } = await prisma.recipe.create({
-        data: {
-          slug: toSlug(recipe.en), part: recipe.part, difficulty: recipe.difficulty ?? "EASY", isPortable: recipe.isPortable ?? false,
-          preparationTime, cookingTime, restTime,
-          translations: { create: [
-            { name: recipe.fr, description: recipe.about.fr, languageId: fr.id }, { name: recipe.en, description: recipe.about.en, languageId: en.id },
-          ] },
-          ingredients: { create: recipe.ingredients.map(([name, quantity, unit, { isOptional = false } = {}], position) => ({
-            position, quantity, isOptional, ingredientId: ingredientId(name), unitId: unitIds.get(unit)!,
-          })) },
-          tags: { create: unique(recipe.tags.map(tagId)).map((id) => ({ tagId: id })) },
-          ustensils: { create: unique(recipe.ustensils.map(ustensilId)).map((id) => ({ ustensilId: id })) },
-          beverages: { create: unique((recipe.beverages ?? []).map(beverageId)).map((id) => ({ beverageId: id })) },
-        },
-        select: { id: true, ingredients: { select: { id: true, position: true } } },
-      });
-      const lineIds = new Map(lines.map(({ id, position }) => [position, id]));
-      for (const [position, [french, english, uses, minutes]] of recipe.steps.entries()) {
-        await prisma.recipeStep.create({
-          data: {
-            recipeId, position, timerSeconds: minutes ? minutes * 60 : null,
-            translations: { create: [{ text: french, languageId: fr.id }, { text: english, languageId: en.id }] },
-            ingredients: { create: uses.map((place) => ({ lineId: lineIds.get(place)! })) },
-          },
-        });
-      }
-    }
-  }
 }
-
-/** "Moules marinières" gives "moules-marinieres". */
-export const toSlug = (name: string) => normalizeText(name).replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");

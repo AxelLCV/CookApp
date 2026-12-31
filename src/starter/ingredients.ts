@@ -9,7 +9,7 @@ import type { DEPARTMENTS, Names, UNITS } from "./lists.js";
 // differ, the least favourable common version counts: an allergen is listed as
 // soon as it is often there. Traces ("may contain") are not listed.
 
-export type UnitCode = (typeof UNITS)[number]["code"];
+type UnitCode = (typeof UNITS)[number]["code"];
 
 type Options = {
   aliases?: string[];

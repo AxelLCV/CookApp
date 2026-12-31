@@ -238,7 +238,7 @@ test("the starter data can be added twice, and reuses what exists", async () => 
     await prisma.language.count(), await prisma.unit.count(), await prisma.conversionUnit.count(),
     await prisma.department.count(), await prisma.ingredient.count(), await prisma.ustensil.count(),
     await prisma.tag.count(), await prisma.category.count(), await prisma.beverage.count(), await prisma.beverageCategory.count(),
-    await prisma.country.count(), await prisma.region.count(), await prisma.recipe.count(), await prisma.recipeStep.count(),
+    await prisma.country.count(), await prisma.region.count(),
   ];
   await seed(prisma);
   const first = await counts();
@@ -279,22 +279,6 @@ test("starter ingredients: every question is answered", async () => {
   assert.deepEqual([soy.allergens, soy.allergensChecked, soy.containsAlcohol, soy.priceUnit?.code], [["GLUTEN", "SOYBEANS"], true, true, "l"]);
   assert.equal((await get("Côte de porc")).containsPork, true);
   assert.equal((await get("Ail")).units.find(({ isDefault }) => isDefault)?.unit.code, "clove");
-});
-
-test("starter recipes: complete, in both languages, with a known price and nutrition", async () => {
-  const { RECIPES } = await import("../src/starter/recipes.js");
-  const { toSlug } = await import("../src/starter/seed.js");
-  for (const { en, ingredients, steps, minutes } of RECIPES) {
-    const { result } = await ok(user.call("get", `/recipes/${toSlug(en)}`), 200).then((body) => (body.result ? body : { result: body }));
-    assert.deepEqual([result.nutrition?.isComplete, result.estimatedCost?.isComplete, result.dietary.isComplete], [true, true, true], en);
-    const { calories } = result.nutrition, { perPortion } = result.estimatedCost;
-    assert.ok(calories > 80 && calories < 1200 && perPortion > 0.2 && perPortion < 10, `${en}: ${calories} kcal, ${perPortion} euros`);
-    assert.deepEqual([result.translations.length, result.steps.length], [2, steps.length], en);
-    // Each step uses lines that exist, and no line is forgotten.
-    const used = new Set(steps.flatMap(([, , uses]) => uses));
-    assert.deepEqual([...used].sort((a, b) => a - b), ingredients.map((_, place) => place), en);
-    assert.ok(minutes.every((time) => time === undefined || time >= 0), en);
-  }
 });
 
 test("the server adds the starter data a single time", async () => {
