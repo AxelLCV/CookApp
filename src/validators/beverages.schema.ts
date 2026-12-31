@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { bodyId, idParamSchema, nameSchema, searchQuerySchema, urlId } from "./common.schema.js";
+import { bodyId, idParamSchema, nameSchema, otherNamesSchema, searchQuerySchema, urlId } from "./common.schema.js";
 
 export { getSchema, deleteSchema } from "./common.schema.js";
 export type { DeleteInput } from "./common.schema.js";
@@ -13,9 +13,10 @@ export type GetManyInput = z.infer<typeof getManySchema.query>;
 export const createSchema = {
   body: z.object({
     name: nameSchema,
+    otherNames: otherNamesSchema,
     categoryId: bodyId,
-    country: z.string().trim().nullable().optional(),
-    region: z.string().trim().nullable().optional(),
+    countryId: bodyId.nullable().optional(),
+    regionId: bodyId.nullable().optional(),
     image: z.string().url().nullable().optional(),
   }),
 };

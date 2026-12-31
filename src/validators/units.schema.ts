@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { bodyId, idParamSchema, nameSchema, urlId } from "./common.schema.js";
+import { bodyId, idParamSchema, nameSchema, otherNamesSchema, urlId } from "./common.schema.js";
 
 export { getManySchema, getSchema, deleteSchema } from "./common.schema.js";
 export type { GetManyInput, DeleteInput } from "./common.schema.js";
@@ -7,6 +7,7 @@ export type { GetManyInput, DeleteInput } from "./common.schema.js";
 export const createSchema = {
   body: z.object({
     name: nameSchema,
+    otherNames: otherNamesSchema,
     type: z.enum(["WEIGHT", "VOLUME", "QUANTITY"]),
     code: z.string().trim().min(1).max(20).nullable().optional(),
   }),

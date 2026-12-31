@@ -9,6 +9,8 @@ export { default as categoriesRoutes } from "./categories.routes.js";
 export { default as tagsRoutes } from "./tags.routes.js";
 export { default as beveragesRoutes } from "./beverages.routes.js";
 export { default as beverageCategoriesRoutes } from "./beverageCategories.routes.js";
+export { default as countriesRoutes } from "./countries.routes.js";
+export { default as regionsRoutes } from "./regions.routes.js";
 export { default as uploadsRoutes } from "./uploads.routes.js";
 export { default as languagesRoutes } from "./languages.routes.js";
 export { default as meRoutes } from "./me.routes.js";

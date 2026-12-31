@@ -15,7 +15,9 @@ const details = {
   id: true,
   image: true,
   category: { select: { id: true, code: true, translations: { select: { name: true, languageId: true } } } },
-  translations: { select: { name: true, country: true, region: true, languageId: true } },
+  country: { select: { id: true, translations: { select: { name: true, languageId: true } } } },
+  region: { select: { id: true, translations: { select: { name: true, languageId: true } } } },
+  translations: { select: { name: true, languageId: true } },
 } satisfies Prisma.BeverageSelect;
 
 export class BeveragesService {
@@ -24,47 +26,42 @@ export class BeveragesService {
   constructor(private repo: BeverageRepo, private prisma: PrismaClient) {}
 
   async create(data: CreateInput, languageId: number) {
+    const place = await this.findPlace(data, { countryId: null, regionId: null });
+    // Two beverages can share a name if they come from different places, or
+    // belong to different categories.
     await assertNameIsFree(this.prisma.beverageTranslation, "beverageId", {
       name: data.name,
       languageId,
-      sameAlso: { country: data.country, region: data.region },
-      among: { beverage: { categoryId: data.categoryId } },
+      among: { beverage: { categoryId: data.categoryId, ...place } },
     });
     const result = await this.repo.create({
       categoryId: data.categoryId,
+      ...place,
       image: data.image,
-      translations: {
-        create: {
-          name: data.name,
-          country: data.country,
-          region: data.region,
-          languageId: languageId
-        }
-      }
+      translations: { create: { name: data.name, languageId } }
     });
     return { result };
   }
 
   async update(id: number, data: UpdateInput, languageId: number) {
-    const changesText = data.name !== undefined || data.country !== undefined || data.region !== undefined;
-    const text = await this.mergeText(id, data, languageId);
-    if (changesText || data.categoryId !== undefined) {
-      const categoryId = data.categoryId ?? (await this.get(id)).result.category.id;
-      // Two beverages can share a name if they come from different places, or
-      // belong to different categories.
-      const { name, country, region } = text;
-      await assertNameIsFree(this.prisma.beverageTranslation, "beverageId", { name, languageId, exceptId: id, sameAlso: { country, region }, among: { beverage: { categoryId } } });
+    const current = assertFound(await this.prisma.beverage.findUnique({ where: { id }, include: { translations: { orderBy: { id: "asc" } } } }));
+    const place = await this.findPlace(data, current);
+    const name = data.name ?? (current.translations.find((text) => text.languageId === languageId) ?? current.translations[0])?.name;
+    if (name !== undefined) {
+      const categoryId = data.categoryId ?? current.categoryId;
+      await assertNameIsFree(this.prisma.beverageTranslation, "beverageId", { name, languageId, exceptId: id, among: { beverage: { categoryId, ...place } } });
     }
     const result = await this.repo.update(
       { id },
       {
         categoryId: data.categoryId,
+        ...place,
         image: data.image,
-        translations: changesText ? {
+        translations: data.name !== undefined ? {
           upsert: {
             where: { beverageId_languageId: { beverageId: id, languageId } },
-            create: { ...text, languageId },
-            update: text,
+            create: { name: data.name, languageId },
+            update: { name: data.name },
           }
         } : undefined,
       }
@@ -89,16 +86,15 @@ export class BeveragesService {
     return { result };
   }
 
-  // The beverage's text in one language once `data` is applied. When there is none
-  // yet in that language, the missing parts come from an existing translation,
-  // so that translating only the country doesn't leave the beverage without a name.
-  private async mergeText(id: number, data: UpdateInput, languageId: number) {
-    const translations = await this.prisma.beverageTranslation.findMany({ where: { beverageId: id }, orderBy: { id: "asc" } });
-    const current = translations.find((translation) => translation.languageId === languageId) ?? translations[0];
-    return {
-      name: data.name ?? current?.name ?? "",
-      country: data.country !== undefined ? data.country : current?.country ?? null,
-      region: data.region !== undefined ? data.region : current?.region ?? null,
-    };
+  // The country and region once `data` is applied. They always go together:
+  // choosing a region also chooses its country, and changing the country leaves
+  // a region of the previous one.
+  private async findPlace(data: UpdateInput, current: { countryId: number | null; regionId: number | null }) {
+    const countryId = data.countryId === undefined ? current.countryId : data.countryId;
+    const regionId = data.regionId === undefined ? current.regionId : data.regionId;
+    if (regionId === null) return { countryId, regionId };
+    const region = assertFound(await this.prisma.region.findUnique({ where: { id: regionId } }));
+    if (data.regionId === undefined && region.countryId !== countryId) return { countryId, regionId: null };
+    return { countryId: region.countryId ?? countryId, regionId };
   }
 }

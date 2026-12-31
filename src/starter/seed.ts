@@ -2,7 +2,7 @@ import { Prisma } from "../generated/prisma/client.js";
 import { findFactor } from "../utils/conversions.js";
 import { normalizeText } from "../utils/text.js";
 import { INGREDIENTS } from "./ingredients.js";
-import { BEVERAGES, CONVERSIONS, DEPARTMENTS, MEAL_TYPES, TAGS, UNITS, USTENSILS, type Names } from "./lists.js";
+import { BEVERAGES, CONVERSIONS, COUNTRIES, DEPARTMENTS, MEAL_TYPES, TAGS, UNITS, USTENSILS, type Names } from "./lists.js";
 
 // Adds the starter data. It only adds what is missing, so it can be run again,
 // and on a database that already has data: an item is recognised by its name (or
@@ -93,6 +93,19 @@ export async function seed(prisma: Prisma.TransactionClient) {
     }
   }
 
+  const existingCountries = await prisma.country.findMany({ include: { translations: true } });
+  const existingRegions = await prisma.region.findMany({ include: { translations: true } });
+  const countryIds = new Map<string, number>(), regionIds = new Map<string, number>();
+  for (const [key, { regions, ...names }] of Object.entries(COUNTRIES)) {
+    const { id: countryId } = findExisting(existingCountries, names) ?? await prisma.country.create({ data: { translations: texts(names) } });
+    countryIds.set(key, countryId);
+    for (const [regionKey, regionNames] of Object.entries<Names>(regions)) {
+      const region = findExisting(existingRegions.filter((item) => item.countryId === countryId), regionNames)
+        ?? await prisma.region.create({ data: { countryId, translations: texts(regionNames) } });
+      regionIds.set(`${key}/${regionKey}`, region.id);
+    }
+  }
+
   const existingCategories = await prisma.beverageCategory.findMany({ include: { translations: true } });
   const existingBeverages = await prisma.beverage.findMany({ include: { translations: true } });
   for (const { code, drinks, ...names } of BEVERAGES) {
@@ -103,19 +116,14 @@ export async function seed(prisma: Prisma.TransactionClient) {
     const category = existing
       ? await prisma.beverageCategory.update({ where: { id: existing.id }, data: { code, translations } })
       : await prisma.beverageCategory.create({ data: { code, translations } });
-    for (const { country, region, ...drink } of drinks) {
-      if (findExisting(existingBeverages, drink)) continue;
-      await prisma.beverage.create({
-        data: {
-          categoryId: category.id,
-          translations: {
-            create: [
-              { name: drink.fr, country: country?.fr, region: region?.fr, languageId: fr.id },
-              { name: drink.en, country: country?.en, region: region?.en, languageId: en.id },
-            ],
-          },
-        },
-      });
+    for (const { from: [country, region] = [], ...drink } of drinks) {
+      const place = { countryId: countryIds.get(country ?? ""), regionId: regionIds.get(`${country}/${region}`) };
+      const known = findExisting(existingBeverages, drink);
+      if (!known) {
+        await prisma.beverage.create({ data: { categoryId: category.id, ...place, translations: texts(drink) } });
+      } else if (country && known.countryId === null && known.regionId === null) {
+        await prisma.beverage.update({ where: { id: known.id }, data: place });
+      }
     }
   }
 

@@ -102,6 +102,8 @@ model Language {
   categoryTranslations         CategoryTranslation[]         @relation("CategoryTranslationLanguage")
   beverageTranslations         BeverageTranslation[]         @relation("BeverageTranslationLanguage")
   beverageCategoryTranslations BeverageCategoryTranslation[] @relation("BeverageCategoryTranslationLanguage")
+  countryTranslations          CountryTranslation[]          @relation("CountryTranslationLanguage")
+  regionTranslations           RegionTranslation[]           @relation("RegionTranslationLanguage")
   reviews                      Review[]                      @relation("ReviewLanguage")
 
   mealTypeTranslations MealTypeTranslation[] @relation("MealTypeTranslationLanguage")
@@ -651,19 +653,24 @@ model Beverage {
   image      String?
   category   BeverageCategory @relation(fields: [categoryId], references: [id])
   categoryId Int              @map("category_id")
+  // With a region, the country is always that region's.
+  country    Country?         @relation(fields: [countryId], references: [id], onDelete: Restrict)
+  countryId  Int?             @map("country_id")
+  region     Region?          @relation(fields: [regionId], references: [id], onDelete: Restrict)
+  regionId   Int?             @map("region_id")
 
   recipes      RecipeBeverage[]      @relation("RecipeBeverage")
   translations BeverageTranslation[] @relation("BeverageTranslation")
 
   @@index([categoryId])
+  @@index([countryId])
+  @@index([regionId])
   @@map("beverages")
 }
 
 model BeverageTranslation {
   id         Int      @id @default(autoincrement())
   name       String
-  country    String?
-  region     String?
   language   Language @relation("BeverageTranslationLanguage", fields: [languageId], references: [id])
   languageId Int      @map("language_id")
   beverage   Beverage @relation("BeverageTranslation", fields: [beverageId], references: [id], onDelete: Cascade)
@@ -672,6 +679,57 @@ model BeverageTranslation {
   @@unique([beverageId, languageId])
   @@index([languageId])
   @@map("beverages_translations")
+}
+
+// Where beverages come from.
+model Country {
+  id Int @id @default(autoincrement())
+
+  regions      Region[]
+  beverages    Beverage[]
+  translations CountryTranslation[] @relation("CountryTranslation")
+
+  @@map("countries")
+}
+
+model CountryTranslation {
+  id         Int      @id @default(autoincrement())
+  name       String
+  language   Language @relation("CountryTranslationLanguage", fields: [languageId], references: [id])
+  languageId Int      @map("language_id")
+  country    Country  @relation("CountryTranslation", fields: [countryId], references: [id], onDelete: Cascade)
+  countryId  Int      @map("country_id")
+
+  @@unique([countryId, languageId])
+  @@index([languageId])
+  @@map("countries_translations")
+}
+
+// A part of a country, e.g. Burgundy.
+model Region {
+  id        Int      @id @default(autoincrement())
+  // Only empty for regions written before countries had their own table.
+  country   Country? @relation(fields: [countryId], references: [id], onDelete: Restrict)
+  countryId Int?     @map("country_id")
+
+  beverages    Beverage[]
+  translations RegionTranslation[] @relation("RegionTranslation")
+
+  @@index([countryId])
+  @@map("regions")
+}
+
+model RegionTranslation {
+  id         Int      @id @default(autoincrement())
+  name       String
+  language   Language @relation("RegionTranslationLanguage", fields: [languageId], references: [id])
+  languageId Int      @map("language_id")
+  region     Region   @relation("RegionTranslation", fields: [regionId], references: [id], onDelete: Cascade)
+  regionId   Int      @map("region_id")
+
+  @@unique([regionId, languageId])
+  @@index([languageId])
+  @@map("regions_translations")
 }
 
 model BeverageCategory {

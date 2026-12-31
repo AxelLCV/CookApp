@@ -44,22 +44,19 @@ type TranslationDelegate = { findFirst(args: any): Promise<unknown> };
 export async function assertNameIsFree(
   translations: TranslationDelegate,
   itemField: string,
-  { name, languageId, exceptId, sameAlso = {}, among = {} }: {
+  { name, languageId, exceptId, among = {} }: {
     name: string;
     languageId: number;
     exceptId?: number;
-    sameAlso?: Record<string, string | null | undefined>;
     // Only compares with these items, e.g. those of one category.
     among?: object;
   }
 ) {
-  const equals = (text: string) => ({ equals: escapeLike(text), mode: "insensitive" });
   const existing = await translations.findFirst({
     where: {
       ...among,
       languageId,
-      name: equals(name),
-      ...Object.fromEntries(Object.entries(sameAlso).map(([field, text]) => [field, text ? equals(text) : null])),
+      name: { equals: escapeLike(name), mode: "insensitive" },
       ...(exceptId === undefined ? {} : { NOT: { [itemField]: exceptId } }),
     },
   });

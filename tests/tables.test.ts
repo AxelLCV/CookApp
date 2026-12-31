@@ -18,6 +18,8 @@ const nameOf = (item: any) => item.translations[0]?.name;
 const departmentId = await add("departments", { name: "Rayon de base" });
 const categoryId = await add("categories", { name: "Catégorie de base" });
 const drinkId = await add("beverage-categories", { name: "Boisson de base" });
+const countryId = await add("countries", { name: "Pays de base" });
+const regionId = await add("regions", { name: "Région de base", countryId });
 const image = "https://example.com/photo.jpg";
 
 const tables: Record<string, object> = {
@@ -29,7 +31,9 @@ const tables: Record<string, object> = {
   ustensils: { image },
   "beverage-categories": {},
   "meal-types": { position: 50 },
-  beverages: { categoryId: drinkId, country: "France", region: "Bourgogne", image },
+  countries: {},
+  regions: { countryId },
+  beverages: { categoryId: drinkId, countryId, regionId, image },
 };
 
 for (const [table, extra] of Object.entries(tables)) {
@@ -99,18 +103,46 @@ test("a tag comes with its category", async () => {
   await ok(admin.call("delete", `/categories/${categoryId}`), 409);
 });
 
-test("beverages: same name from another region is allowed, and partial translations keep the name", async () => {
-  const id = await add("beverages", { categoryId: drinkId, name: "Pinot noir", country: "France", region: "Alsace" });
-  await add("beverages", { categoryId: drinkId, name: "Pinot noir", country: "France", region: "Bourgogne" });
-  await ok(admin.call("post", "/beverages", { categoryId: drinkId, name: "pinot noir", country: "france", region: "Alsace" }), 409);
-  await ok(admin.call("patch", `/beverages/${id}`, { region: "Bourgogne" }), 409);
+test("beverages: the same name from another region is allowed, and a region comes with its country", async () => {
+  const [france, italy] = [await add("countries", { name: "France" }), await add("countries", { name: "Italie" })];
+  const alsace = await add("regions", { name: "Alsace", countryId: france });
+  const bourgogne = await add("regions", { name: "Bourgogne", countryId: france });
+  await add("regions", { name: "Alsace", countryId: italy });
+  await ok(admin.call("post", "/regions", { name: "alsace", countryId: france }), 409);
 
-  await ok(englishAdmin.call("patch", `/beverages/${id}`, { region: "Alsace (EN)" }), 200);
-  const wine = await ok(englishAdmin.call("get", `/beverages/${id}`), 200);
-  assert.deepEqual(
-    [wine.translations[0].name, wine.translations[0].country, wine.translations[0].region],
-    ["Pinot noir", "France", "Alsace (EN)"]
-  );
+  const wine = { categoryId: drinkId, name: "Pinot noir" };
+  const id = await add("beverages", { ...wine, regionId: alsace });
+  await add("beverages", { ...wine, regionId: bourgogne });
+  await ok(admin.call("post", "/beverages", { ...wine, name: "pinot noir", regionId: alsace }), 409);
+  await ok(admin.call("patch", `/beverages/${id}`, { regionId: bourgogne }), 409);
+  await ok(admin.call("post", "/beverages", { ...wine, regionId: 999999 }), 404);
+
+  const placeOf = async () => {
+    const { country, region } = await ok(user.call("get", `/beverages/${id}`), 200);
+    return [country && nameOf(country), region && nameOf(region)];
+  };
+  assert.deepEqual(await placeOf(), ["France", "Alsace"]);
+  await ok(admin.call("patch", `/beverages/${id}`, { countryId: italy }), 200);
+  assert.deepEqual(await placeOf(), ["Italie", null]);
+  await ok(admin.call("delete", `/countries/${italy}`), 409);
+  await ok(admin.call("patch", `/beverages/${id}`, { countryId: null }), 200);
+  assert.deepEqual(await placeOf(), [null, null]);
+});
+
+test("an item can be named in several languages at once, or not at all", async () => {
+  const names = async (id: number) => Object.fromEntries((await ok(user.call("get", `/countries/${id}`), 200)).translations.map((text: any) => [text.languageId, text.name]));
+  const spain = await ok(admin.call("post", "/countries", { name: "Espagne", otherNames: [{ languageId: english.id, name: "Spain" }] }), 201);
+  assert.equal(nameOf(spain), "Espagne");
+  assert.deepEqual(await names(spain.id), { [french.id]: "Espagne", [english.id]: "Spain" });
+
+  // Taken in English: nothing is left of it in French.
+  await ok(admin.call("post", "/countries", { name: "Refusé", otherNames: [{ languageId: english.id, name: "spain" }] }), 409);
+  assert.equal(await prisma.countryTranslation.count({ where: { name: "Refusé" } }), 0);
+  await ok(admin.call("post", "/countries", { name: "Refusé", otherNames: [{ languageId: 999999, name: "Other" }] }), 404);
+  assert.equal(await prisma.countryTranslation.count({ where: { name: "Refusé" } }), 0);
+
+  await ok(admin.call("patch", `/countries/${spain.id}`, { otherNames: [{ languageId: english.id, name: "Kingdom of Spain" }] }), 200);
+  assert.deepEqual(await names(spain.id), { [french.id]: "Espagne", [english.id]: "Kingdom of Spain" });
 });
 
 test("linking to something that doesn't exist says not found", async () => {
@@ -206,12 +238,15 @@ test("the starter data can be added twice, and reuses what exists", async () => 
     await prisma.language.count(), await prisma.unit.count(), await prisma.conversionUnit.count(),
     await prisma.department.count(), await prisma.ingredient.count(), await prisma.ustensil.count(),
     await prisma.tag.count(), await prisma.category.count(), await prisma.beverage.count(), await prisma.beverageCategory.count(),
+    await prisma.country.count(), await prisma.region.count(),
   ];
   await seed(prisma);
   const first = await counts();
   await seed(prisma);
   assert.deepEqual(await counts(), first);
   assert.equal(await prisma.unitTranslation.count({ where: { name: "kg", languageId: french.id } }), 1);
+  const chianti = await prisma.beverage.findFirstOrThrow({ where: { translations: { some: { name: "Chianti" } } }, include: { region: { include: { translations: true } } } });
+  assert.deepEqual(chianti.region?.translations.map(({ name }) => name).sort(), ["Toscane", "Tuscany"]);
   assert.equal(await prisma.ingredientTranslation.count({ where: { name: "Œuf" } }), 1);
   assert.ok((await prisma.unit.findUnique({ where: { code: "kg" } })));
 });

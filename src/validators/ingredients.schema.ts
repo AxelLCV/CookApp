@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Allergen, IngredientOrigin } from "../generated/prisma/enums.js";
-import { bodyId, idParamSchema, nameSchema, searchQuerySchema, uniqueList, urlId } from "./common.schema.js";
+import { bodyId, idParamSchema, nameSchema, otherNamesSchema, searchQuerySchema, uniqueList, urlId } from "./common.schema.js";
 
 export { getSchema, deleteSchema } from "./common.schema.js";
 export type { DeleteInput } from "./common.schema.js";
@@ -18,6 +18,7 @@ const per100g = (max: number) => z.number().nonnegative().max(max).nullable().op
 
 const fields = z.object({
   name: nameSchema,
+  otherNames: otherNamesSchema,
   departmentId: bodyId,
   density: z.number().positive().nullable().optional(),
   averageWeight: z.number().positive().nullable().optional(),

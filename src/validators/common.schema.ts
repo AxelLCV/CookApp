@@ -10,6 +10,11 @@ export const urlId = z.coerce.number().int().positive().max(MAX_ID);
 
 export const nameSchema = z.string().trim().min(1).max(200);
 
+// The name in other languages than the user's, saved with the item.
+export const otherNamesSchema = z.array(z.object({ languageId: bodyId, name: nameSchema })).max(20).optional();
+
+export type OtherNames = z.infer<typeof otherNamesSchema>;
+
 // A web address. z.url() alone would also accept "javascript:...".
 export const webUrl = z.string().url().max(2000).regex(/^https?:\/\//i, "Must start with http:// or https://");
 

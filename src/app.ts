@@ -4,7 +4,7 @@ import helmet from "helmet";
 import { authMiddleware, logger, errorHandler } from "./middlewares/index.js";
 import { localizeResponses } from "./utils/languages.js";
 import { UPLOADS_DIR } from "./middlewares/upload.middleware.js";
-import { authRoutes, recipesRoutes, householdsRoutes, departmentsRoutes, ingredientsRoutes, ustensilsRoutes, unitsRoutes, categoriesRoutes, tagsRoutes, beveragesRoutes, beverageCategoriesRoutes, uploadsRoutes, languagesRoutes, meRoutes, collectionsRoutes, usersRoutes, mealTypesRoutes, plannerRoutes } from "./routes/v1/index.js";
+import { authRoutes, recipesRoutes, householdsRoutes, departmentsRoutes, ingredientsRoutes, ustensilsRoutes, unitsRoutes, categoriesRoutes, tagsRoutes, beveragesRoutes, beverageCategoriesRoutes, countriesRoutes, regionsRoutes, uploadsRoutes, languagesRoutes, meRoutes, collectionsRoutes, usersRoutes, mealTypesRoutes, plannerRoutes } from "./routes/v1/index.js";
 
 
 const allowedOrigins = [
@@ -64,6 +64,8 @@ app.use("/categories",categoriesRoutes);
 app.use("/tags",tagsRoutes);
 app.use("/beverages",beveragesRoutes);
 app.use("/beverage-categories",beverageCategoriesRoutes);
+app.use("/countries",countriesRoutes);
+app.use("/regions",regionsRoutes);
 app.use("/uploads",uploadsRoutes);
 app.use("/me",meRoutes);
 app.use("/collections",collectionsRoutes);
