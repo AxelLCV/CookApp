@@ -275,6 +275,15 @@ test("starter ingredients: every question is answered", async () => {
   const { INGREDIENTS } = await import("../src/starter/ingredients.js");
   const starters = { translations: { some: { name: { in: INGREDIENTS.map(({ fr }) => fr) } } } };
   assert.equal(await prisma.ingredient.count({ where: { AND: [starters, { OR: [{ allergensChecked: false }, { origin: null }, { containsAlcohol: null }, { origin: "MEAT", containsPork: null }, { price: null }] }] } }), 0);
+  // Added together, but each with its own answers and units.
+  const found = await prisma.ingredient.findMany({ where: starters, include: { translations: true, units: { include: { unit: true } } } });
+  for (const { fr, en, per100g, units, origin } of INGREDIENTS) {
+    const row = found.find(({ translations }) => translations.some(({ name }) => name === fr) && translations.some(({ name }) => name === en));
+    if (!row) continue;
+    assert.deepEqual([row.origin, [row.calories, row.protein, row.carbs, row.fat]], [origin, per100g], fr);
+    if (units) assert.deepEqual(row.units.map(({ unit }) => unit.code).sort(), [...units].sort(), fr);
+  }
+  assert.ok(found.length > 800);
   const soy = await get("Sauce soja");
   assert.deepEqual([soy.allergens, soy.allergensChecked, soy.containsAlcohol, soy.priceUnit?.code], [["GLUTEN", "SOYBEANS"], true, true, "l"]);
   assert.equal((await get("Côte de porc")).containsPork, true);
