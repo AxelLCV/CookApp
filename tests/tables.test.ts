@@ -204,7 +204,8 @@ test("the starter data can be added twice, and reuses what exists", async () => 
   const { seed } = await import("../prisma/seed.js");
   const counts = async () => [
     await prisma.language.count(), await prisma.unit.count(), await prisma.conversionUnit.count(),
-    await prisma.department.count(), await prisma.ingredient.count(),
+    await prisma.department.count(), await prisma.ingredient.count(), await prisma.ustensil.count(),
+    await prisma.tag.count(), await prisma.category.count(), await prisma.beverage.count(), await prisma.beverageCategory.count(),
   ];
   await seed(prisma);
   const first = await counts();
@@ -213,4 +214,63 @@ test("the starter data can be added twice, and reuses what exists", async () => 
   assert.equal(await prisma.unitTranslation.count({ where: { name: "kg", languageId: french.id } }), 1);
   assert.equal(await prisma.ingredientTranslation.count({ where: { name: "Œuf" } }), 1);
   assert.ok((await prisma.unit.findUnique({ where: { code: "kg" } })));
+});
+
+test("the starter data completes an existing ingredient without changing what was filled in", async () => {
+  const { seed } = await import("../prisma/seed.js");
+  const deleteByName = async (name: string) => prisma.ingredient.deleteMany({ where: { translations: { some: { name } } } });
+  await deleteByName("Poireau");
+  await deleteByName("Noisette");
+  const leek = await add("ingredients", { name: "poireaux", departmentId, density: 0.7, seasonMonths: [1], calories: 12 });
+  const hazelnut = await add("ingredients", { name: "Noisettes", departmentId, allergensChecked: true });
+  await seed(prisma);
+
+  const { translations, ...found } = await prisma.ingredient.findUniqueOrThrow({ where: { id: leek }, include: { translations: true, units: true } });
+  assert.deepEqual(translations.map(({ name }) => name), ["poireaux"]);
+  assert.deepEqual([found.departmentId, found.density, found.seasonMonths, found.calories, found.protein], [departmentId, 0.7, [1], 12, null]);
+  assert.deepEqual([found.averageWeight, found.origin, found.containsAlcohol, found.allergensChecked, found.units.length], [200, "PLANT", false, true, 2]);
+  assert.equal(await prisma.ingredientTranslation.count({ where: { name: "Poireau" } }), 0);
+  // Someone has checked its allergens: their answer stays.
+  assert.deepEqual((await prisma.ingredient.findUniqueOrThrow({ where: { id: hazelnut } })).allergens, []);
+});
+
+test("starter ingredients: only fresh ones have their allergens checked", async () => {
+  await import("../prisma/seed.js");
+  const get = async (name: string) => prisma.ingredient.findFirstOrThrow({ where: { translations: { some: { name } } }, include: { units: { include: { unit: true } } } });
+  assert.equal((await get("Aubergine")).allergensChecked, true);
+  const soy = await get("Sauce soja");
+  assert.deepEqual([soy.allergens, soy.allergensChecked, soy.containsAlcohol], [["GLUTEN", "SOYBEANS"], false, null]);
+  assert.equal((await get("Côte de porc")).containsPork, true);
+  assert.equal((await get("Ail")).units.find(({ isDefault }) => isDefault)?.unit.code, "clove");
+});
+
+test("the server adds the starter data a single time", async () => {
+  const { addStarterDataOnce } = await import("../src/starter/addOnce.js");
+  assert.deepEqual((await Promise.all([addStarterDataOnce(prisma), addStarterDataOnce(prisma)])).sort(), [false, true]);
+  // What an admin deletes afterwards doesn't come back.
+  await prisma.ustensil.deleteMany({ where: { translations: { some: { name: "Plancha" } } } });
+  assert.equal(await addStarterDataOnce(prisma), false);
+  assert.equal(await prisma.ustensilTranslation.count({ where: { name: "Plancha" } }), 0);
+});
+
+test("a search puts the closest names first", async () => {
+  const names = (await ok(user.call("get", `/ingredients?search=eau&limit=8`), 200)).map(nameOf);
+  assert.deepEqual(names.slice(0, 2), ["Eau", "Eau de fleur d'oranger"]);
+  assert.ok(names.includes("Agneau haché"));
+});
+
+test("starter lists: no name is used twice, and the values make sense", async () => {
+  const { INGREDIENTS } = await import("../src/starter/ingredients.js");
+  const { BEVERAGES, TAGS, UNITS, USTENSILS } = await import("../src/starter/lists.js");
+  const { toKey } = await import("../src/starter/seed.js");
+  const tags = TAGS.flatMap((family) => family.tags), drinks = BEVERAGES.flatMap((category) => category.drinks);
+  for (const list of [INGREDIENTS, USTENSILS, tags, drinks, [...UNITS]]) {
+    for (const language of ["fr", "en"] as const) {
+      const keys = list.map((item) => toKey(item[language]));
+      assert.deepEqual(keys.filter((key, index) => keys.indexOf(key) !== index), []);
+    }
+  }
+  for (const { fr, per100g: [calories, protein, carbs, fat] } of INGREDIENTS) {
+    assert.ok(calories <= 1000 && protein + carbs + fat <= 101, fr);
+  }
 });

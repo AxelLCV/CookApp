@@ -1,0 +1,163 @@
+import { Prisma } from "../generated/prisma/client.js";
+import { findFactor } from "../utils/conversions.js";
+import { normalizeText } from "../utils/text.js";
+import { INGREDIENTS } from "./ingredients.js";
+import { BEVERAGES, CONVERSIONS, DEPARTMENTS, MEAL_TYPES, TAGS, UNITS, USTENSILS, type Names } from "./lists.js";
+
+// Adds the starter data. It only adds what is missing, so it can be run again,
+// and on a database that already has data: an item is recognised by its name (or
+// one of its aliases) and never renamed. On an existing ingredient, only what
+// nobody has filled in is completed.
+
+type Item = { translations: { name: string; languageId: number }[] };
+
+/** Without accents nor plurals, to avoid adding a near-duplicate. */
+export const toKey = (name: string) => normalizeText(name).replace(/(\p{L}{2})[sx](?!\p{L})/gu, "$1").replace(/[’'\-\s]+/g, " ");
+
+export async function seed(prisma: Prisma.TransactionClient) {
+  const language = async (code: string, data: { locale: string; nativeName: string; latinName: string }) =>
+    (await prisma.language.findFirst({
+      // Stored as "fr" or "fr-FR", depending on the database.
+      where: { OR: [{ code: { equals: code, mode: "insensitive" } }, { code: { startsWith: `${code}-`, mode: "insensitive" } }] },
+      orderBy: { id: "asc" },
+    })) ??
+    prisma.language.create({ data: { code, ...data } });
+  const fr = await language("fr", { locale: "fr-FR", nativeName: "Français", latinName: "French" });
+  const en = await language("en", { locale: "en-GB", nativeName: "English", latinName: "English" });
+
+  const texts = ({ fr: french, en: english }: Names) => ({
+    create: [{ name: french, languageId: fr.id }, { name: english, languageId: en.id }],
+  });
+  // By its name in the same language first ("Raisin" isn't the same in French
+  // and in English), then by an alias.
+  const findByName = <T extends Item>(items: T[], names: Names) =>
+    items.find(({ translations }) =>
+      translations.some(({ name, languageId }) => toKey(name) === toKey(languageId === en.id ? names.en : names.fr)));
+  const findExisting = <T extends Item>(items: T[], names: Names) => {
+    const aliases = (names.aliases ?? []).map(toKey);
+    return findByName(items, names) ?? items.find(({ translations }) => translations.some(({ name }) => aliases.includes(toKey(name))));
+  };
+
+  const existingUnits = await prisma.unit.findMany({ include: { translations: true } });
+  const unitIds = new Map<string, number>();
+  for (const { code, type, ...names } of UNITS as readonly (Names & { code: string; type: (typeof UNITS)[number]["type"] })[]) {
+    const existing = existingUnits.find((unit) => unit.code === code)
+      ?? findExisting(existingUnits.filter((unit) => unit.type === type && !unit.code), names);
+    if (existing && !existing.code) {
+      await prisma.unit.update({ where: { id: existing.id }, data: { code } });
+    }
+    const unit = existing ?? await prisma.unit.create({ data: { code, type, translations: texts(names) } });
+    unitIds.set(code, unit.id);
+  }
+
+  for (const { from, to, factor } of CONVERSIONS) {
+    const [baseId, targetId] = [unitIds.get(from)!, unitIds.get(to)!];
+    if (findFactor(await prisma.conversionUnit.findMany(), baseId, targetId) === null) {
+      await prisma.conversionUnit.create({ data: { baseId, targetId, factor } });
+    }
+  }
+
+  const existingDepartments = await prisma.department.findMany({ include: { translations: true } });
+  const departmentIds = new Map<string, number>();
+  for (const [key, names] of Object.entries(DEPARTMENTS)) {
+    const department = findExisting(existingDepartments, names)
+      ?? await prisma.department.create({ data: { translations: texts(names) } });
+    departmentIds.set(key, department.id);
+  }
+
+  // Lunch and dinner exist from the start, but without a name on a new database.
+  for (const { code, position, ...names } of MEAL_TYPES) {
+    const existing = await prisma.mealType.findUnique({ where: { code }, include: { translations: true } });
+    if (!existing) {
+      await prisma.mealType.create({ data: { code, position, translations: texts(names) } });
+    } else if (existing.translations.length === 0) {
+      await prisma.mealType.update({ where: { code }, data: { translations: texts(names) } });
+    }
+  }
+
+  const existingUstensils = await prisma.ustensil.findMany({ include: { translations: true } });
+  for (const names of USTENSILS) {
+    if (!findExisting(existingUstensils, names)) {
+      await prisma.ustensil.create({ data: { translations: texts(names) } });
+    }
+  }
+
+  const existingFamilies = await prisma.category.findMany({ include: { translations: true } });
+  const existingTags = await prisma.tag.findMany({ include: { translations: true } });
+  for (const { tags, ...names } of TAGS) {
+    const missing = tags.filter((tag) => !findExisting(existingTags, tag));
+    if (missing.length === 0) continue;
+    const family = findExisting(existingFamilies, names) ?? await prisma.category.create({ data: { translations: texts(names) } });
+    for (const tag of missing) {
+      await prisma.tag.create({ data: { categoryId: family.id, translations: texts(tag) } });
+    }
+  }
+
+  const existingCategories = await prisma.beverageCategory.findMany({ include: { translations: true } });
+  const existingBeverages = await prisma.beverage.findMany({ include: { translations: true } });
+  for (const { code, drinks, ...names } of BEVERAGES) {
+    const existing = existingCategories.find((category) => category.code === code)
+      ?? findExisting(existingCategories.filter((category) => !category.code), names);
+    // The wine category exists from the start, but without a name on a new database.
+    const translations = existing?.translations.length ? undefined : texts(names);
+    const category = existing
+      ? await prisma.beverageCategory.update({ where: { id: existing.id }, data: { code, translations } })
+      : await prisma.beverageCategory.create({ data: { code, translations } });
+    for (const { country, region, ...drink } of drinks) {
+      if (findExisting(existingBeverages, drink)) continue;
+      await prisma.beverage.create({
+        data: {
+          categoryId: category.id,
+          translations: {
+            create: [
+              { name: drink.fr, country: country?.fr, region: region?.fr, languageId: fr.id },
+              { name: drink.en, country: country?.en, region: region?.en, languageId: en.id },
+            ],
+          },
+        },
+      });
+    }
+  }
+
+  const existingIngredients = await prisma.ingredient.findMany({ include: { translations: true, units: true } });
+  for (const { department, per100g: [calories, protein, carbs, fat], ...item } of INGREDIENTS) {
+    const { allergens = [], isFresh = false, season = [] } = item;
+    const nutrition = { calories, protein, carbs, fat };
+    const facts = {
+      density: item.density ?? null,
+      averageWeight: item.piece ?? null,
+      origin: item.origin ?? null,
+      containsPork: item.pork ?? null,
+      containsAlcohol: item.alcohol ?? null,
+    };
+    const usual = item.units ?? (item.piece ? ["piece", "g"] as const : ["g", "kg"] as const);
+    const units = { create: usual.map((code, index) => ({ unitId: unitIds.get(code)!, isDefault: index === 0 })) };
+
+    const existing = findExisting(existingIngredients, item);
+    if (!existing) {
+      // Allergens are always listed, but only marked as checked for fresh
+      // products: for the others they vary, so someone has to confirm them
+      // before a recipe is called safe.
+      await prisma.ingredient.create({
+        data: {
+          departmentId: departmentIds.get(department)!, ...nutrition, ...facts, allergens, allergensChecked: isFresh,
+          seasonMonths: season, units, translations: texts(item),
+        },
+      });
+      continue;
+    }
+
+    const data: Prisma.IngredientUpdateInput = Object.fromEntries(
+      Object.entries(facts).filter(([key, value]) => value !== null && existing[key as keyof typeof facts] === null));
+    if (Object.keys(nutrition).every((key) => existing[key as keyof typeof nutrition] === null)) Object.assign(data, nutrition);
+    if (existing.seasonMonths.length === 0 && season.length > 0) data.seasonMonths = season;
+    if (existing.units.length === 0) data.units = units;
+    if (!existing.allergensChecked) {
+      if (existing.allergens.length === 0 && allergens.length > 0) data.allergens = allergens;
+      // Not through an alias, which can be a slightly different product.
+      const isKnown = existing.allergens.every((allergen) => allergens.includes(allergen)) && findByName([existing], item);
+      if (isFresh && isKnown) data.allergensChecked = true;
+    }
+    if (Object.keys(data).length > 0) await prisma.ingredient.update({ where: { id: existing.id }, data });
+  }
+}

@@ -917,3 +917,11 @@ model ShoppingListItem {
   @@index([ingredientId])
   @@map("shopping_list_items")
 }
+
+// Changes to the data that the server makes once by itself, by name.
+model DataUpdate {
+  name      String   @id
+  appliedAt DateTime @default(now()) @map("applied_at")
+
+  @@map("data_updates")
+}

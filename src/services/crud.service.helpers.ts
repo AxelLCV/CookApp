@@ -13,10 +13,17 @@ export function listNamedItems<T extends NamedItem>(items: T[], query: ListQuery
   const displayName = (item: T) => sortTranslations(item.translations, languageOrder)[0]?.name ?? "";
   const search = normalizeText(query.search ?? "");
 
+  // Typing "eau" must offer "Eau" before "Agneau": the names that are the text
+  // come first, then those that start with it.
+  const rank = (name: string) => {
+    const text = normalizeText(name);
+    return !search || text === search ? 0 : text.startsWith(search) ? 1 : 2;
+  };
+
   const found = items
     .filter((item) => !search || item.translations.some(({ name }) => normalizeText(name).includes(search)))
     .map((item) => ({ item, name: displayName(item) }))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }))
+    .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }))
     .map(({ item }) => item);
 
   // Without a limit the whole list is returned, as the app expects today.
