@@ -144,6 +144,17 @@ test("a whole week can be copied", async () => {
   assert.deepEqual([days[0].meals[1].atHome, days[0].meals[1].isChanged], [5, true]);
 });
 
+test("the shopping list has enough for a whole recipe when it can't be divided", async () => {
+  await publish("tarte", { part: 6, isDivisible: false, ingredients: [line(flour, 300, g)] });
+  const home = await createHousehold(alice, "Tarte");
+  await plan(alice, home, "tarte", day(0), { portions: 2 });
+  await plan(alice, home, "tarte", day(1), { portions: 7 });
+  await shop(home, day(0), day(0));
+  assert.deepEqual(await list(home), [[flour, 300, g, false]]);
+  await shop(home, day(1), day(1));
+  assert.deepEqual(await list(home), [[flour, 600, g, false]]);
+});
+
 test("the shopping list adds up the plan and takes off what is at home", async () => {
   const home = await createHousehold(alice, "Courses");
   await plan(alice, home, "lasagne", day(0), { portions: 4 });

@@ -7,6 +7,7 @@ const subRecipeReferenceSelect = {
   id: true,
   slug: true,
   part: true,
+  isDivisible: true,
   isPublished: true,
   authorId: true,
   translations: { select: { name: true, languageId: true } },

@@ -26,8 +26,9 @@ export const recipesController = {
   }),
 
   get: asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-    const input = req.validated!.params;
-    const result = await recipesService.get(input, req.user!);
+    const { slug } = req.validated!.params;
+    const { portions } = req.validated!.query as { portions?: number };
+    const result = await recipesService.get({ slug, portions }, req.user!);
     return res.status(200).json(result);
   }),
 

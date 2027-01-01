@@ -20,7 +20,9 @@ const stepSchema = z.union([
     // Which lines of `ingredients` this step uses: 0 is the first one.
     ingredientLines: z.array(z.number().int().nonnegative()).max(200).optional(),
   }),
-  z.object({ type: z.literal("recipe"), recipeId: bodyId }),
+  // `portions`: how many portions of that recipe go into this one. null: as many
+  // as this recipe makes. Leaving it out when editing keeps it as it was.
+  z.object({ type: z.literal("recipe"), recipeId: bodyId, portions: z.number().int().positive().max(1000).nullable().optional() }),
 ]);
 
 // "3" or "3,8" in the URL.
@@ -68,6 +70,10 @@ export const createSchema = {
     isPublished: z.boolean().optional(),
     // Easy to take away, e.g. to work.
     isPortable: z.boolean().nullable().optional(),
+    // false for a sauce, a side, a dessert: never suggested as a meal.
+    isCompleteMeal: z.boolean().optional(),
+    // false when it can only be made whole, like a pie.
+    isDivisible: z.boolean().optional(),
     sourceName: z.string().trim().min(1).max(200).nullable().optional(),
     sourceUrl: webUrl.nullable().optional(),
     ingredients: z.array(ingredientLineSchema).optional(),
@@ -117,6 +123,7 @@ export const getManySchema = {
     // Month from 1 to 12.
     inSeason: z.coerce.number().int().min(1).max(12).optional(),
     isPortable: trueOrFalse.optional(),
+    isCompleteMeal: trueOrFalse.optional(),
     collectionId: urlId.optional(),
     cookedByMe: trueOrFalse.optional(),
   }),
@@ -131,6 +138,12 @@ export const getSchema = {
 };
 
 export type GetInput = z.infer<typeof getSchema.params>;
+
+// The quantities are given for `portions`, or else for those of the recipe.
+export const getDetailSchema = {
+  ...getSchema,
+  query: z.object({ portions: z.coerce.number().int().positive().max(1000).optional() }),
+};
 
 export const deleteSchema = {
   params: z.object({

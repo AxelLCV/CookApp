@@ -51,6 +51,8 @@ const made = (ingredientId: number, ustensilId?: number) => ({
 const gratin = await publish("gratin", made(leek, oven));
 const soup = await publish("soupe", made(carrot, pot));
 const roast = await publish("poulet-roti", made(chicken));
+// Not a meal on its own: never suggested.
+const sauce = await publish("sauce", { ...made(carrot), isCompleteMeal: false });
 await publish("brouillon", { ...made(carrot), isPublished: false }, bob);
 
 const [lunch, dinner] = (await ok(alice.call("get", "/meal-types"))).map((type: any) => type.id);
@@ -101,7 +103,7 @@ test("only offers recipes that suit the members and the utensils", async () => {
   await suggest(home, { dates: ["2027-01-04"] });
   assert.deepEqual(listed(), [soup, roast]);
   const makeable = await ok(alice.call("get", `/recipes?makeableInHousehold=${home}`));
-  assert.deepEqual(makeable.data.map((recipe: any) => recipe.id).sort(), [soup, roast].sort());
+  assert.deepEqual(makeable.data.map((recipe: any) => recipe.id).sort(), [soup, roast, sauce].sort());
   assert.equal((await ok(bob.call("get", `/recipes?makeableInHousehold=${home}`))).data.length, 0);
 
   await ok(alice.call("patch", "/me/preferences", { diets: ["VEGETARIAN"] }));

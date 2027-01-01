@@ -344,6 +344,10 @@ model Recipe {
   isPublished     Boolean     @default(true)
   // Easy to take away, e.g. to work. Empty: nobody has said.
   isPortable      Boolean?    @map("is_portable")
+  // false for a sauce, a side, a dessert: never suggested as a meal.
+  isCompleteMeal  Boolean     @default(true) @map("is_complete_meal")
+  // false when it can only be made whole, like a pie.
+  isDivisible     Boolean     @default(true) @map("is_divisible")
   createdAt       DateTime    @default(now()) @map("created_at")
   modifiedAt      DateTime?   @map("modified_at")
 
@@ -401,8 +405,10 @@ model RecipeStep {
   recipeId Int    @map("recipe_id")
 
   // Set when this step is "insert another recipe here" instead of free text.
-  subRecipe   Recipe? @relation("RecipeStepSubRecipe", fields: [subRecipeId], references: [id], onDelete: Restrict)
-  subRecipeId Int?    @map("sub_recipe_id")
+  subRecipe         Recipe? @relation("RecipeStepSubRecipe", fields: [subRecipeId], references: [id], onDelete: Restrict)
+  subRecipeId       Int?    @map("sub_recipe_id")
+  // How many of its portions go into this recipe. Empty: as many as this recipe makes.
+  subRecipePortions Int?    @map("sub_recipe_portions")
 
   timerSeconds Int?    @map("timer_seconds")
   image        String?

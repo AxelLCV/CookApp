@@ -2,6 +2,7 @@ import { Allergen, Diet } from "../generated/prisma/enums.js";
 import type { FactNode } from "../repositories/recipeFacts.repository.js";
 import { findIngredientFactor, gramsPerUnit, Measures } from "./conversions.js";
 import { DietaryNeeds, Fit, fitsDiet, isFreeOf, isSeasonal, worstFit } from "./dietary.js";
+import { portionsInserted, portionsMade } from "./portions.js";
 
 export type ViewerNeeds = DietaryNeeds & { dislikedIngredientIds: number[] };
 
@@ -56,24 +57,25 @@ export function computeRecipeFacts(rootId: number, nodes: Map<number, FactNode>,
 
 type Line = { quantity: number; unitId: number; ingredient: FactNode["ingredients"][number]["ingredient"] };
 
-// Quantities are brought back to the portions of the main recipe.
-export function collectLines(rootId: number, nodes: Map<number, FactNode>) {
+// Everything needed to make this many portions: more, if one of the recipes can
+// only be made whole.
+export function collectLines(rootId: number, nodes: Map<number, FactNode>, portions = nodes.get(rootId)?.part ?? 1) {
   const lines: Line[] = [];
   let isListComplete = true;
-  const rootPart = nodes.get(rootId)?.part ?? 1;
 
-  const visit = (id: number, path: number[]) => {
+  const visit = (id: number, wanted: number, path: number[]) => {
     const node = nodes.get(id);
     if (!node || path.includes(id)) {
       isListComplete = false;
       return;
     }
     if (node.ingredients.length === 0 && node.steps.length === 0) isListComplete = false;
-    const scale = node.part > 0 ? rootPart / node.part : 1;
+    const made = portionsMade(node, wanted);
+    const scale = node.part > 0 ? made / node.part : 1;
     for (const line of node.ingredients) lines.push({ ...line, quantity: line.quantity * scale });
-    for (const step of node.steps) visit(step.subRecipeId!, [...path, id]);
+    for (const step of node.steps) visit(step.subRecipeId!, portionsInserted(node.part, made, step.subRecipePortions), [...path, id]);
   };
-  visit(rootId, []);
+  visit(rootId, portions, []);
   return { lines, isListComplete };
 }
 

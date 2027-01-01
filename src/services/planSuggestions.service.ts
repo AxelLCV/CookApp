@@ -89,7 +89,7 @@ export class PlanSuggestionsService {
         .map(({ mealTypeId, atHome, toGo }) => ({ date: day.date, mealTypeId, mealCode: codes.get(mealTypeId) ?? null, atHome, toGo })));
   }
 
-  // Recipes that suit everyone whose diet is known, and that can be made with
+  // Complete meals that suit everyone whose diet is known, and that can be made with
   // the household's utensils.
   private async findCandidates(householdId: string, { dates, useStock }: SuggestInput, user: Planner): Promise<Candidate[]> {
     const members = await this.prisma.householdMember.findMany({ where: { householdId }, select: { userId: true, sharesDiet: true } });
@@ -101,7 +101,7 @@ export class PlanSuggestionsService {
       ...eaters.map((member) => this.facts.suits(member.userId)),
     ]);
     const where: Prisma.RecipeWhereInput = {
-      AND: [listableRecipesWhere(user), await makeableInHousehold(this.prisma, householdId), ...suitable],
+      AND: [listableRecipesWhere(user), { isCompleteMeal: true }, await makeableInHousehold(this.prisma, householdId), ...suitable],
     };
     const inStock = useStock ? stock.map((item) => item.ingredientId) : [];
     const matching = await this.prisma.recipe.findMany({

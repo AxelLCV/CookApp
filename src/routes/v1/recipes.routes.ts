@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { prisma } from "../../config/prisma.js";
 import { authorize, validateRequest } from "../../middlewares/index.js";
-import { createSchema, getManySchema, getSchema, updateSchema, deleteSchema, copySchema } from "../../validators/recipes.schema.js";
+import { createSchema, getManySchema, getSchema, getDetailSchema, updateSchema, deleteSchema, copySchema } from "../../validators/recipes.schema.js";
 import { upsertSchema as upsertReviewSchema, getManySchema as getManyReviewsSchema, deleteSchema as deleteReviewSchema, moderateSchema as moderateReviewSchema } from "../../validators/reviews.schema.js";
 import { recipesController } from "../../controllers/recipes.controller.js";
 import { meController } from "../../controllers/me.controller.js";
@@ -12,7 +12,7 @@ const router = Router();
 
 router.post("/",authorize({allowedRoles: ["USER", "ADMIN"]}),validateRequest(createSchema),recipesController.create);
 router.get("/",validateRequest(getManySchema),recipesController.getMany);
-router.get("/:slug",validateRequest(getSchema),recipesController.get);
+router.get("/:slug",validateRequest(getDetailSchema),recipesController.get);
 router.post("/:slug/copy",validateRequest(copySchema),recipesController.copy);
 router.post("/:slug/favorite",validateRequest(getSchema),recipesController.toggleFavorite);
 router.put("/:slug/favorite",validateRequest(getSchema),recipesController.addFavorite);

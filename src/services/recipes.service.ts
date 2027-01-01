@@ -1,3 +1,4 @@
+import { portionsInserted, portionsMade } from "../utils/portions.js";
 import { AppError } from "../errors/appError.js";
 import { ErrorCodes } from "../errors/errorCode.js";
 import { Prisma, Recipe } from "../generated/prisma/client.js";
@@ -30,6 +31,11 @@ type ResolvedStep =
         slug: string;
         translations: { name: string; languageId: number }[];
       };
+      // How many of its portions are made here, and what its author wrote.
+      portions: number;
+      portionsWritten: number | null;
+      part: number;
+      isDivisible: boolean;
       scale: number;
       ingredients: RecipeWithDetails["ingredients"];
       ustensils: RecipeWithDetails["ustensils"];
@@ -66,6 +72,10 @@ function uniqueBy<T, K extends keyof T>(items: T[], key: K): T[] {
   return [...new Map(items.map((item) => [item[key], item])).values()];
 }
 
+/** The ingredients of the recipes inserted in these steps. */
+const insertedLines = (steps: ResolvedStep[]): RecipeWithDetails["ingredients"] =>
+  steps.flatMap((step) => (step.type === "recipe" ? [...step.ingredients, ...insertedLines(step.steps)] : []));
+
 export class RecipesService {
   constructor(private repo: IRecipeRepository, private facts: RecipeFactsService) {}
 
@@ -92,6 +102,8 @@ export class RecipesService {
       isPublished: data.isPublished,
       authorId: viewer.id,
       isPortable: data.isPortable,
+      isCompleteMeal: data.isCompleteMeal,
+      isDivisible: data.isDivisible,
       sourceName: data.sourceName,
       sourceUrl: data.sourceUrl,
       translations: {
@@ -104,7 +116,7 @@ export class RecipesService {
       steps: {
         create: data.stage.map((step, index) =>
           step.type === "recipe"
-            ? { position: index, subRecipeId: step.recipeId }
+            ? { position: index, subRecipeId: step.recipeId, subRecipePortions: step.portions }
             : {
                 position: index,
                 timerSeconds: step.timerSeconds,
@@ -169,6 +181,8 @@ export class RecipesService {
       isPublished: data.isPublished,
       modifiedAt: new Date(),
       isPortable: data.isPortable,
+      isCompleteMeal: data.isCompleteMeal,
+      isDivisible: data.isDivisible,
       sourceName: data.sourceName,
       sourceUrl: data.sourceUrl,
       translations: (data.name !== undefined || data.description !== undefined) ? {
@@ -180,7 +194,7 @@ export class RecipesService {
       } : undefined,
       steps: data.stage ? {
         deleteMany: {},
-        create: this.buildUpdatedSteps(data.stage, matches.steps!, languageId),
+        create: this.buildUpdatedSteps(data.stage, matches.steps!, existing.steps, languageId),
       } : undefined,
       ingredients: data.ingredients ? { deleteMany: {}, create: ingredientLines(data.ingredients, matches.lines) } : undefined,
       ustensils: data.ustensils ? { deleteMany: {}, create: uniqueBy(data.ustensils, "ustensilId") } : undefined,
@@ -221,6 +235,8 @@ export class RecipesService {
       cookingTime: original.cookingTime,
       restTime: original.restTime,
       isPortable: original.isPortable,
+      isCompleteMeal: original.isCompleteMeal,
+      isDivisible: original.isDivisible,
       sourceName: original.sourceName,
       sourceUrl: original.sourceUrl,
       isPublished: false,
@@ -231,6 +247,7 @@ export class RecipesService {
         create: original.steps.map((step, position) => ({
           position,
           subRecipeId: step.subRecipeId,
+          subRecipePortions: step.subRecipePortions,
           timerSeconds: step.timerSeconds,
           image: step.image,
           translations: { create: step.translations.map(({ text, languageId }) => ({ text, languageId })) },
@@ -284,10 +301,11 @@ export class RecipesService {
 
   // Saving replaces every step row, so the texts written in other languages are
   // carried over to the step they belong to.
-  private buildUpdatedSteps(stage: CreateInput["stage"], matches: Map<number, ExistingStep>, languageId: number) {
+  private buildUpdatedSteps(stage: CreateInput["stage"], matches: Map<number, ExistingStep>, oldSteps: ExistingStep[], languageId: number) {
     return stage.map((step, position) => {
       if (step.type === "recipe") {
-        return { position, subRecipeId: step.recipeId };
+        const old = oldSteps.find((other) => other.subRecipeId === step.recipeId);
+        return { position, subRecipeId: step.recipeId, subRecipePortions: step.portions === undefined ? old?.subRecipePortions : step.portions };
       }
       const old = matches.get(position);
       const otherLanguages = (old?.translations ?? [])
@@ -477,6 +495,7 @@ export class RecipesService {
       conditions.push(await this.repo.findMakeableIn(query.makeableInHousehold, viewer.id));
     }
     if (query.isPortable !== undefined) conditions.push(query.isPortable ? { isPortable: true } : { OR: [{ isPortable: false }, { isPortable: null }] });
+    if (query.isCompleteMeal !== undefined) conditions.push({ isCompleteMeal: query.isCompleteMeal });
     if (query.cookedByMe) conditions.push({ cooked: { some: { userId: viewer.id } } });
     if (query.collectionId) conditions.push({ collections: { some: { collectionId: query.collectionId, collection: { userId: viewer.id } } } });
     if (query.diets || query.withoutAllergens) {
@@ -508,7 +527,9 @@ export class RecipesService {
     };
   }
 
-  async get(data: GetInput, viewer: Viewer) {
+  // With `portions`, every quantity is the one to use for that many. More are
+  // made when the recipe can't be divided: `portions` in the answer says it.
+  async get(data: GetInput & { portions?: number }, viewer: Viewer) {
     const result = await this.repo.findBySlug(data.slug);
     if (!result || !canViewRecipe(result, viewer)) {
       throw new AppError(ErrorCodes.RECIPE_NOT_FOUND);
@@ -516,7 +537,10 @@ export class RecipesService {
     const isFavorited = Boolean(await this.repo.findFavorite(viewer.id, result.id));
     const rating = this.ratingFields((await this.repo.findRatings([result.id])).get(result.id));
     const subRecipes = await this.loadSubRecipes(result);
-    const steps = this.resolveSteps(result, subRecipes, viewer, result.part, 0, new Set([result.id]));
+    const portions = portionsMade(result, data.portions ?? result.part);
+    const steps = this.resolveSteps(result, subRecipes, viewer, portions, 0, new Set([result.id]));
+    const ingredients = this.scaleIngredients(result.ingredients, result.part > 0 ? portions / result.part : 1);
+    const totals = await this.sumIngredients([...ingredients, ...insertedLines(steps)]);
     const facts = (await this.facts.getFacts([result.id], viewer.id)).get(result.id);
     const personalUse = await this.repo.findPersonalUse(viewer.id, result.id);
     const origin = result.copiedFromId === null ? null : await this.repo.findOrigin(result.copiedFromId);
@@ -526,7 +550,7 @@ export class RecipesService {
     const wines = result.beverages
       .filter(({ beverage }) => beverage.category.code === WINE_CATEGORY)
       .map(({ beverage }) => ({ recipeId: result.id, wineId: beverage.id, wine: beverage }));
-    return { result: { ...result, wines, isFavorited, ...rating, ...facts, ...personalUse, copiedFrom, steps } };
+    return { result: { ...result, portions, ingredients, totals, wines, isFavorited, ...rating, ...facts, ...personalUse, copiedFrom, steps } };
   }
 
   async toggleFavorite(slug: string, viewer: Viewer) {
@@ -584,12 +608,12 @@ export class RecipesService {
 
   // Sub-recipe steps only carry a shallow reference (repo.recipeDetailInclude);
   // each one is expanded here from the recipes loaded above, scaling every
-  // ingredient to match the top-level recipe's portions along the way.
+  // ingredient to the `made` portions of its parent along the way.
   private resolveSteps(
     parent: RecipeWithDetails,
     subRecipes: Map<number, RecipeWithDetails>,
     viewer: Viewer,
-    topLevelPart: number,
+    made: number,
     depth: number,
     visited: Set<number>
   ): ResolvedStep[] {
@@ -623,7 +647,8 @@ export class RecipesService {
         continue;
       }
 
-      const scale = subRecipe.part > 0 ? topLevelPart / subRecipe.part : 1;
+      const portions = portionsMade(subRecipe, portionsInserted(parent.part, made, step.subRecipePortions));
+      const scale = subRecipe.part > 0 ? portions / subRecipe.part : 1;
       const nextVisited = new Set(visited);
       nextVisited.add(subRecipe.id);
 
@@ -634,17 +659,41 @@ export class RecipesService {
           slug: subRecipe.slug,
           translations: subRecipe.translations.map((t) => ({ name: t.name, languageId: t.languageId })),
         },
+        portions,
+        portionsWritten: step.subRecipePortions,
+        part: subRecipe.part,
+        isDivisible: subRecipe.isDivisible,
         scale,
         ingredients: this.scaleIngredients(subRecipe.ingredients, scale),
         ustensils: subRecipe.ustensils,
-        steps: this.resolveSteps(subRecipe, subRecipes, viewer, topLevelPart, depth + 1, nextVisited),
+        steps: this.resolveSteps(subRecipe, subRecipes, viewer, portions, depth + 1, nextVisited),
       });
     }
 
     return resolved;
   }
 
+  // Each ingredient once, whatever the number of steps that use it.
+  private async sumIngredients(all: RecipeWithDetails["ingredients"]) {
+    return (await this.facts.sumLines(all)).map(({ lines, amounts }) => {
+      const substitutes = lines.flatMap((line) => line.substitutes).map(({ ingredientId, ingredient }) => ({ ingredientId, ingredient }));
+      return {
+        ingredientId: lines[0]!.ingredientId,
+        ingredient: lines[0]!.ingredient,
+        amounts: amounts.map(({ unitId, quantity }) => ({
+          unitId,
+          unit: lines.find((line) => line.unitId === unitId)!.unit,
+          quantity: Math.round(quantity * 100) / 100,
+        })),
+        isOptional: lines.every((line) => line.isOptional),
+        notes: [...new Set(lines.flatMap((line) => line.note ?? []))],
+        substitutes: uniqueBy(substitutes, "ingredientId"),
+      };
+    });
+  }
+
   private scaleIngredients(ingredients: RecipeWithDetails["ingredients"], scale: number) {
+    if (scale === 1) return ingredients;
     const scaled = (quantity: number) => Math.round(quantity * scale * 100) / 100;
     return ingredients.map((item) => ({
       ...item,

@@ -136,3 +136,61 @@ test("a recipe that includes someone's private recipe can't be copied", async ()
   assert.equal((await bob.call("post", "/recipes/shows-secret/copy")).body.error.code, "RECIPE_NOT_COPYABLE");
   await ok(alice.call("post", "/recipes/shows-secret/copy"), 201);
 });
+
+test("each step can have its own line of the same ingredient, and the recipe adds them up", async () => {
+  const pieceId = await add("units", { name: "pièce", type: "QUANTITY" });
+  await create(alice, "twice", {
+    ingredients: [line(butter, { quantity: 50, substitutes: [{ ingredientId: oil }] }), line(onion, { unitId: pieceId, quantity: 1 }), line(butter, { quantity: 20 }), line(onion)],
+    stage: [{ type: "text", text: "Fondre", ingredientLines: [0, 1] }, { type: "text", text: "Finir", ingredientLines: [2, 3] }],
+  });
+  const recipe = await read(alice, "twice");
+  const sums = ({ totals }: any) => totals.map((item: any) => [item.ingredientId, item.amounts.map((amount: any) => [amount.quantity, amount.unitId]), item.substitutes.map((other: any) => other.ingredientId)]);
+  assert.deepEqual(sums(recipe), [[butter, [[70, unitId]], [oil]], [onion, [[1, pieceId], [10, unitId]], []]]);
+  assert.deepEqual(sums(await read(alice, "twice?portions=6"))[0], [butter, [[105, unitId]], [oil]]);
+
+  const gram = await prisma.unit.update({ where: { id: unitId }, data: { code: "g" } });
+  const knob = await add("units", { name: "noix", type: "WEIGHT" });
+  await ok(admin.call("post", `/units/${knob}/conversions`, { targetUnitId: gram.id, factor: 15 }), 201);
+  await create(alice, "knobs", { ingredients: [line(butter, { unitId: knob, quantity: 2 }), line(butter, { quantity: 125 })] });
+  assert.deepEqual(sums(await read(alice, "knobs")), [[butter, [[155, unitId]], []]]);
+
+  // The butter of the first step is removed: the one of the second step stays there.
+  const [, , last] = recipe.ingredients;
+  const [first, second] = recipe.steps;
+  await edit("twice", {
+    ingredients: [line(onion), line(butter, { id: last.id, quantity: 20 })],
+    stage: [{ type: "text", text: "Fondre", id: first.id, ingredientLines: [0] }, { type: "text", text: "Finir", id: second.id, ingredientLines: [1] }],
+  });
+  assert.deepEqual(usedIn(await read(alice, "twice")), [[onion], [butter]]);
+});
+
+test("a recipe uses some portions of another, which may have to be made whole", async () => {
+  const dough = await create(alice, "dough", { part: 8, isDivisible: false, isCompleteMeal: false, ingredients: [line(butter, { quantity: 80 })] });
+  const sauce = await create(alice, "sauce", { part: 2, isCompleteMeal: false, ingredients: [line(oil, { quantity: 10 })] });
+  await create(alice, "tart", {
+    ingredients: [line(onion, { quantity: 100 })],
+    stage: [{ type: "recipe", recipeId: dough.id, portions: 8 }, { type: "recipe", recipeId: sauce.id }, { type: "text", text: "Cuire", ingredientLines: [0] }],
+  });
+  const quantities = async (query = "") => {
+    const recipe = await read(alice, `tart${query}`);
+    return [recipe.portions, recipe.steps.slice(0, 2).map((step: any) => step.portions), recipe.totals.map((item: any) => item.amounts[0].quantity)];
+  };
+  assert.deepEqual(await quantities(), [4, [8, 4], [100, 80, 20]]);
+  // Half a dough can't be made, and for six people two are needed.
+  assert.deepEqual(await quantities("?portions=2"), [2, [8, 2], [50, 80, 10]]);
+  assert.deepEqual(await quantities("?portions=6"), [6, [16, 6], [150, 160, 30]]);
+  // The recipe itself: for three people, the whole is made.
+  const whole = await read(alice, "dough?portions=3");
+  assert.deepEqual([whole.portions, whole.ingredients[0].quantity], [8, 80]);
+
+  // An app that doesn't know about these portions keeps them.
+  await edit("tart", { stage: [{ type: "recipe", recipeId: sauce.id }, { type: "recipe", recipeId: dough.id }] });
+  assert.deepEqual((await read(alice, "tart")).steps.map((step: any) => step.portionsWritten), [null, 8]);
+  await ok(bob.call("post", "/recipes/dough/copy"), 201);
+  const copy = await read(bob, "dough-copy");
+  assert.deepEqual([copy.isDivisible, copy.isCompleteMeal], [false, false]);
+
+  const meals = (await alice.call("get", "/recipes?isCompleteMeal=true&limit=100")).body.data.map((item: any) => item.slug);
+  assert.deepEqual([meals.includes("tart"), meals.includes("dough"), meals.includes("sauce")], [true, false, false]);
+  await ok(alice.call("get", "/recipes/tart?portions=0"), 422);
+});

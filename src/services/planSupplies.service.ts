@@ -158,12 +158,11 @@ export class PlanSuppliesService {
     for (const { recipeId, recipeName, portions } of dishes) {
       const recipe = recipeId === null ? undefined : nodes.get(recipeId);
       if (!recipe) continue;
-      const { lines, isListComplete } = collectLines(recipe.id, nodes);
+      const { lines, isListComplete } = collectLines(recipe.id, nodes, portions ?? recipe.part);
       if (!isListComplete) withoutIngredients.add(recipeName ?? "");
-      const scale = (portions ?? recipe.part) / recipe.part;
       for (const { ingredient, unitId, quantity } of lines) {
         const need = needed.get(ingredient.id) ?? { ingredient, amounts: new IngredientAmounts(ingredient, measures) };
-        need.amounts.add({ unitId, quantity: quantity * scale });
+        need.amounts.add({ unitId, quantity });
         needed.set(ingredient.id, need);
       }
     }

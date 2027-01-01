@@ -5,8 +5,9 @@ import type { ViewerNeeds } from "../utils/recipeFacts.js";
 const factSelect = {
   id: true,
   part: true,
+  isDivisible: true,
   ingredients: { select: { quantity: true, unitId: true, ingredient: true } },
-  steps: { where: { subRecipeId: { not: null } }, select: { subRecipeId: true } },
+  steps: { where: { subRecipeId: { not: null } }, select: { subRecipeId: true, subRecipePortions: true } },
 } satisfies Prisma.RecipeSelect;
 
 export type FactNode = Prisma.RecipeGetPayload<{ select: typeof factSelect }>;

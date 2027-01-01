@@ -1,7 +1,10 @@
 import type { Prisma } from "../generated/prisma/client.js";
 import { RecipeFactsRepository } from "../repositories/recipeFacts.repository.js";
+import { IngredientAmounts } from "../utils/amounts.js";
 import { DietaryNeeds, fitsNeeds, isSeasonal } from "../utils/dietary.js";
 import { computeRecipeFacts } from "../utils/recipeFacts.js";
+
+const CLEAR_UNITS = ["g", "kg", "ml", "cl", "dl", "l", "tbsp", "tsp", "piece"];
 
 // Allergens, diets, nutrition, cost and seasons: worked out from the
 // ingredients on each request, so they follow any change made to them.
@@ -16,6 +19,28 @@ export class RecipeFactsService {
       this.repo.findNeeds(userId),
     ]);
     return new Map(recipeIds.map((id) => [id, computeRecipeFacts(id, nodes, measures, needs)]));
+  }
+
+  // Adds up the lines of the same ingredient. Weights aren't added to pieces:
+  // "2 and 100 g" says more than "3.25". In the clearest of the units used:
+  // 125 g and 2 knobs make 155 g.
+  async sumLines<T extends { ingredientId: number; unitId: number; quantity: number }>(lines: T[]) {
+    const measures = await this.repo.findMeasures();
+    const sums = new Map<number, { lines: T[]; amounts: IngredientAmounts }>();
+    for (const line of lines) {
+      const sum = sums.get(line.ingredientId) ?? { lines: [], amounts: new IngredientAmounts({ density: null, averageWeight: null }, measures) };
+      sum.lines.push(line);
+      sum.amounts.add(line);
+      sums.set(line.ingredientId, sum);
+    }
+    const codeOf = (unitId: number) => measures.units.find((unit) => unit.id === unitId)?.code ?? "";
+    const rank = (unitId: number) => (CLEAR_UNITS.includes(codeOf(unitId)) ? CLEAR_UNITS.indexOf(codeOf(unitId)) : CLEAR_UNITS.length);
+    return [...sums.values()].map(({ lines, amounts }) => {
+      // The last one wins when several convert into each other.
+      const used = [...new Set(lines.map((line) => line.unitId))].sort((a, b) => rank(b) - rank(a));
+      if (used.length > amounts.amounts.length) used.forEach((unitId) => amounts.convertTo(unitId));
+      return { lines, amounts: amounts.amounts };
+    });
   }
 
   // Whether these recipes suit each of these users: by user, then by recipe.
