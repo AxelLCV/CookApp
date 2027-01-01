@@ -13,7 +13,7 @@ const ingredientsService = new IngredientsService(
     Prisma.IngredientUpdateInput | Prisma.IngredientUncheckedUpdateInput,
     Prisma.IngredientWhereUniqueInput,
     Prisma.IngredientFindManyArgs
-  >(prisma.ingredient),
+  >(prisma.ingredient, { translations: true, units: { select: { unitId: true, isDefault: true } } }),
   prisma
 );
 

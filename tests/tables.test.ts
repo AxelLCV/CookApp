@@ -174,6 +174,8 @@ test("the units to offer for an ingredient come with it, the first one by defaul
   const b = await add("units", { name: "offered b", type: "WEIGHT" });
   const unitsOf = async (id: number) =>
     (await ok(user.call("get", `/ingredients/${id}`), 200)).units.map((unit: any) => [unit.unitId, unit.isDefault]).sort();
+  const created = await ok(admin.call("post", "/ingredients", { name: "Créé avec unités", departmentId, unitIds: [b, a] }), 201);
+  assert.deepEqual(created.units, [{ unitId: b, isDefault: true }, { unitId: a, isDefault: false }]);
   const id = await add("ingredients", { name: "Avec unités", departmentId, unitIds: [b, a] });
   assert.deepEqual(await unitsOf(id), [[a, false], [b, true]].sort());
 
@@ -297,6 +299,30 @@ test("the server adds the starter data a single time", async () => {
   await prisma.ustensil.deleteMany({ where: { translations: { some: { name: "Plancha" } } } });
   assert.equal(await addStarterDataOnce(prisma), false);
   assert.equal(await prisma.ustensilTranslation.count({ where: { name: "Plancha" } }), 0);
+});
+
+test("the starter units complete an ingredient once, without changing its default unit", async () => {
+  const { addStarterDataOnce } = await import("../src/starter/addOnce.js");
+  const { INGREDIENTS } = await import("../src/starter/ingredients.js");
+  const { MORE_UNITS } = await import("../src/starter/moreUnits.js");
+  const known = new Set(INGREDIENTS.map(({ fr }) => fr));
+  assert.deepEqual(Object.values(MORE_UNITS).flat().filter((name) => !known.has(name)), []);
+
+  const unitsOf = async (name: string) => {
+    const { ingredientId } = await prisma.ingredientTranslation.findFirstOrThrow({ where: { name } });
+    const units = await prisma.ingredientUnit.findMany({ where: { ingredientId }, include: { unit: true } });
+    return { ingredientId, codes: units.map(({ unit }) => unit.code).sort(), usual: units.filter(({ isDefault }) => isDefault).map(({ unit }) => unit.code) };
+  };
+  const butter = await unitsOf("Beurre");
+  assert.deepEqual([butter.codes, butter.usual], [["g", "knob", "tbsp"], ["g"]]);
+
+  // On a database that only had the first pack.
+  await prisma.ingredientUnit.deleteMany({ where: { unit: { code: "knob" } } });
+  assert.equal(await addStarterDataOnce(prisma), false);
+  assert.deepEqual((await unitsOf("Beurre")).codes, ["g", "tbsp"]);
+  await prisma.dataUpdate.delete({ where: { name: "starter-units-1" } });
+  assert.equal(await addStarterDataOnce(prisma), true);
+  assert.deepEqual(await unitsOf("Beurre"), butter);
 });
 
 test("a search puts the closest names first", async () => {
